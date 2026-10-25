@@ -1,6 +1,6 @@
-# LM Loader
+# LM Loader（掬水）
 
-**桌面端 AI 模型加载器** — 平替 Ollama + LM Studio，多引擎自动路由（三进制 llama.cpp / vLLM / Decision 3.0）
+**桌面端本地 AI 模型加载器** — 平替 Ollama + LM Studio，多引擎自动路由（llama.cpp / vLLM / Decision 3.0）
 
 > 版本：**v0.2.0**（单一版本源：`lmloader/__init__.py` 中的 `__version__`，GUI、API、包元数据均从此读取）
 
@@ -14,7 +14,7 @@ cd lmloader
 pip install -e .
 ```
 
-要求 Python 3.10+。
+要求 Python 3.10+；桌面 GUI 依赖 PySide6，随包一起安装。
 
 ### 2. 配置
 
@@ -23,6 +23,7 @@ cp config.yaml.example config.yaml
 ```
 
 `config.yaml` 中引擎路径留空即可，首次启动后在**设置页**点「一键更新」自动下载引擎。
+若要绑非回环地址（`0.0.0.0`），必须先设置 `server.api_token`——否则本机任何程序都能加载、删除模型或注册任意可执行文件为引擎。
 
 ### 3. 启动 GUI
 
@@ -30,7 +31,7 @@ cp config.yaml.example config.yaml
 lmloader-gui
 ```
 
-桌面窗口包含聊天、模型管理、下载中心、资源监控、设置等完整功能。
+Windows 也可双击仓库根目录的 `启动GUI.bat`。GUI 启动时会先探活本地后端，没有就自动拉起 `lmcli serve`。
 
 ### 4. 下载引擎（首次使用）
 
@@ -39,8 +40,8 @@ lmloader-gui
 
 ### 5. 下载并加载模型
 
-- GUI 下载中心搜索 HuggingFace GGUF 模型，或直接输入 `repo:tag`
-- 模型管理页点「加载」即可开始对话
+- GUI 下载中心搜索 HuggingFace GGUF 或 Ollama 模型，也可直接输入 `repo:tag`
+- 模型管理页点「加载」即可开始对话；对话页下拉框选中未加载模型也会自动拉起
 
 ---
 
@@ -48,37 +49,72 @@ lmloader-gui
 
 LM Loader 是一个**独立的桌面模型管理工具**，不是任何外部服务的客户端或路由中转：
 
-- **替代 Ollama**：提供模型下载、仓库管理、Ollama 兼容 API、守护进程常驻
-- **替代 LM Studio**：提供图形化聊天工作台、模型下载中心、设置面板、资源监控
-- **集成多引擎**：内置三进制 llama.cpp，并可挂载 vLLM、Decision 3.0 等引擎，在同一个工具内完成 模型下载 → 加载 → 对话 → 卸载 全流程，按模型格式自动路由到正确的引擎
+- **替代 Ollama**：模型下载、仓库管理、Ollama 兼容 API、守护进程常驻
+- **替代 LM Studio**：图形化聊天工作台、模型下载中心、设置面板、资源监控、速度档案
+- **集成多引擎**：内置 llama.cpp（含三进制），可挂载 vLLM、Decision 3.0、RWKV 等引擎，在同一个工具内完成 模型下载 → 加载 → 对话 → 卸载 全流程，按模型格式自动路由
+- **本地优先**：模型索引、会话、运行档案都在本机（SQLite + `config.yaml`），控制面默认只绑 `127.0.0.1`
 
 ## 核心特性
 
-### 引擎层
-- **多引擎注册表**：primary（标准 GGUF）+ ternary（三进制）+ vLLM（HF/safetensors 目录）+ d3（Decision 3.0 safetensors 包，Python `d3_server.py`）+ d3-gguf（llama.cpp 决策 GGUF，自定义引擎）
-- **自动路由**：按模型格式/量化类型自动选择引擎——三进制量化（PQ2_0_TERNARY/TL1/TL2）→ ternary；GGUF 决策类型（如 vllm-d3）→ d3-gguf；Decision 3.0 包目录 → d3；HF config.json+safetensors 目录 → vLLM；其余标准 GGUF → primary
-- **守护进程**：服务常驻，优雅启停
-- **端口管理**：自动分配可用端口
+### 引擎与调度
+
+- **多引擎注册表**：llama（标准/三进制 GGUF）+ vLLM（HF/safetensors）+ d3（Decision 3.0 包）+ d3-gguf（决策 GGUF）+ RWKV / ONNX / TensorRT（按格式发现或登记为自定义引擎）
+- **双槽位**：primary / ternary，主槽缺失时自动回落到 ternary
+- **自动路由**：按模型格式/量化类型/决策元数据选择引擎，路由结果在 GUI 与 CLI 中明确展示
+- **自动分层**：按空闲显存、GGUF 实测张量与 KV 几何解算 `-ngl`；MoE 模型用 `--n-cpu-moe` 搬专家，而不是把整层搬下卡
+- **多模型共存**：显存与内存联合账本，超预算时按分页上限联合求解；刚性模型不让步，无法满足时明确报出，而不是假装有余量
+- **决策模型钉选**：决策模型强制 pin，批量切换与空闲看门狗都不会卸载它，只能显式卸载
+- **JIT 加载与 keep-alive**：首次请求自动装载；支持 `30m`、`2h`、负数钉住等 keep-alive 语义
+- **VRAM 仲裁器**：检测到 ComfyUI 绘图任务时让出显存，任务空闲后恢复
+- **进程管理**：端口自动分配、孤儿进程回收、Job Object 兜底（进程死则显存必然释放）
 
 ### 模型管理
-- **本地扫描**：自动发现目录中的 GGUF 模型
-- **远程下载**：从 HuggingFace 下载模型（支持国内镜像、断点续传）
-- **版本管理**：支持 `name:tag` 语义，模型库持久化到 SQLite
+
+- **本地扫描**：自动发现目录中的 GGUF 模型，mtime+size 指纹缓存避免重复解析
+- **外部根目录**：可把别的盘/目录登记成模型根目录，重扫仍记得
+- **每模型运行配置**：上下文、GPU 层数（含自动分层）、线程、batch/ubatch、并行槽、Flash Attention、KV 类型、MTP 深度、`--n-cpu-moe`
+- **视觉开关**：带 mmproj 的模型可热切换是否挂载视觉编码器
+- **远程下载**：HuggingFace（支持镜像、断点续传）与 Ollama 模型库
 - **一键操作**：加载/卸载/切换，实时显示引擎、端口、PID
 
+### 聊天工作台
+
+- **会话管理**：新建/切换/删除、整段导出 Markdown/TXT
+- **流式输出**：停止后保留已生成内容；Markdown 子集渲染
+- **思考过程**：推理内容折叠卡，可按请求开关
+- **附件**：图片按 OpenAI 多模态发送；文本文件去重、截断提示
+- **系统提示词**：会话级/全局双作用域，独立编辑面板
+- **复读守卫**：流式 token 级检测退化复读并提示
+- **实测脚注**：每条回复附带耗时、提示/生成 token、t/s、上下文占用
+- **对话内模型切换**：输入框上方下拉框列出全部模型（已加载在前、带端口），选中未加载模型自动后台拉起
+
+### 监控与档案
+
+- **资源监控**：CPU / 内存 / 交换区 / GPU / 显存 / 磁盘六卡；显存与内存按 权重 / KV / 循环状态 / 计算缓冲 / 其他进程 / 引擎开销 / 系统其他 七类分账
+- **本地服务页**：服务三态、端点清单、每模型实时 t/s 与 MTP 命中率、终端日志流
+- **速度档案**：每模型高/中/低三档实测配置与最近 10 次明细；记录加载前后的机器空闲，decode 塌陷单独标记
+
+### 外观
+
+- **深色 / 浅色 / 自定义**：任选一张图片提取整套调色板（47 个令牌），自动做 WCAG 对比度回校
+- **壁纸**：源图铺满整窗，底图浓度与面板不透明度两个滑块独立调节
+- **热切换**：换肤即时生效，弹窗与菜单的 QPalette 同步更新
+- **中英双语**：zh/en 两套完整文案
+
 ### API 兼容
-- **OpenAI 兼容**：`/v1/models`、`/v1/chat/completions`、`/v1/completions`
-- **Ollama 兼容**：`/api/tags`、`/api/generate`、`/api/chat`、`/api/pull`、`/api/delete`
+
+- **OpenAI 兼容**：`/v1/models`、`/v1/chat/completions`、`/v1/completions`、`/v1/embeddings`、`/v1/responses`
+- **Ollama 兼容**：`/api/tags`、`/api/ps`、`/api/chat`、`/api/generate`、`/api/pull`、`/api/delete`、`/api/show`
+- **决策契约**：`/v1/systemone`（仅 d3 引擎）
 - **流式支持**：所有聊天接口支持 SSE 流式输出
 
-### 前端界面
-- **聊天工作台**：会话管理、流式渲染、Markdown 格式转换
-- **对话内模型切换**：输入框上方下拉框列出全部模型（已加载在前、带端口与 ✓，未加载标「· 未加载」），选中未加载模型自动后台拉起，无需离开对话
-- **连接自愈**：前端状态徽章 2s 看门狗，后端掉线自动重连
-- **模型管理**：卡片视图、加载状态、引擎信息
-- **下载中心**：HuggingFace 搜索、进度条、断点续传
-- **设置面板**：引擎路径、GPU 层数、上下文大小、KV cache 等参数配置
-- **资源监控**：GPU/CPU/内存实时曲线、吞吐量统计
+### 安全
+
+- **Bearer token**：设置后所有控制面请求要求鉴权，`/health` 保持公开
+- **安全响应头**：每个响应统一附加
+- **自定义引擎路径夹紧**：二进制必须落在允许目录内，杜绝「加载任意可执行文件」
+- **配置变更审批**：高危写操作进入 ConfigGuardian 队列，由 GUI 人工放行
+- **日志隔离**：测试与探针通过 `LMLOADER_LOG_DIR` 落到独立目录，不污染用户日志
 
 ## 安装
 
@@ -89,7 +125,7 @@ pip install -e .
 
 ## 配置
 
-编辑 `config.yaml`：
+编辑 `config.yaml`（完整可选项见 `config.yaml.example`）：
 
 ```yaml
 # 模型扫描目录
@@ -121,6 +157,12 @@ port_range:
   start: 8100
   end: 8200
 
+# 路由 / 卸载策略
+router:
+  idle_unload_minutes: 30
+  max_concurrent_models: 1
+  auto_unload_on_switch: true
+
 # 下载配置
 download:
   hf_mirror: https://hf-mirror.com
@@ -131,6 +173,11 @@ download:
 server:
   host: 127.0.0.1
   port: 8900
+  # 非回环地址必设；留空只适合本机使用
+  api_token: ""
+
+# 自定义引擎允许的额外目录
+engine_scan_dirs: []
 
 # 数据库
 database:
@@ -142,6 +189,8 @@ logging:
   file: ./lmloader.log
 ```
 
+主题、语言、壁纸等界面状态由设置页写入 `ui:` 段，不需要手工编辑。
+
 ## 使用
 
 ### 启动守护服务
@@ -150,35 +199,38 @@ logging:
 lmcli serve
 ```
 
-服务启动后常驻后台，浏览器打开 http://localhost:8900 使用 Web 界面。
+服务常驻后台，默认监听 `http://localhost:8900`：
+- `/docs` 是 API 文档
+- `/` 是精简的静态管理页（列出/加载/卸载模型），**不是完整 Web 界面**
+- 完整功能在桌面 GUI（`lmloader-gui`）中
 
 ### 命令行
 
 ```bash
+# 扫描本地模型
+lmcli scan
+
 # 下载模型 (从 HuggingFace)
 lmcli pull Qwen/Qwen3-4B-GGUF:Q4_K_M
 
-# 列出模型库
+# 列出模型库 / 已加载模型
 lmcli list
-
-# 加载模型 (服务未运行时自动拉起)
-lmcli run Qwen/Qwen3-4B-GGUF:Q4_K_M
-
-# 查看已加载模型
 lmcli ps
 
-# 切换模型
-lmcli switch another-model:tag
+# 加载模型 (服务未运行时自动拉起)
+lmcli load Qwen/Qwen3-4B-GGUF:Q4_K_M
+lmcli run Qwen/Qwen3-4B-GGUF:Q4_K_M
 
-# 卸载模型
+# 切换 / 卸载模型
+lmcli switch another-model:tag
 lmcli unload model-name
+
+# 查看状态与引擎信息
+lmcli status
+lmcli engine-info
 
 # 停止守护服务
 lmcli stop
-
-# 查看引擎状态
-lmcli status
-lmcli engine-info
 ```
 
 ### API 调用
@@ -207,28 +259,29 @@ curl http://localhost:8900/api/chat \
   }'
 ```
 
+设置了 `server.api_token` 后，控制面请求需附带 `Authorization: Bearer <token>`。
+
 ## 架构
 
 ```
-┌──────────────────────────────────────────────────────┐
-│ 前端 (完整 SPA)                                       │
-│  聊天工作台 · 模型管理 · 下载中心 · 设置面板 · 监控      │
-├──────────────────────────────────────────────────────┤
-│ API 层 (双轨兼容)                                     │
-│  OpenAI 兼容 /v1/*  +  Ollama 兼容 /api/*  +  自有管理  │
-├──────────────────────────────────────────────────────┤
-│ 应用服务层                                            │
-│  模型注册表 (SQLite) · 会话管理 · 配置中心               │
-├──────────────────────────────────────────────────────┤
-│ 引擎层 (核心：多引擎注册表 + 自动路由)                │
-│  引擎: primary · ternary · vLLM · d3 · d3-gguf         │
-│  选择器: 按模型格式/量化类型/决策类型 路由到正确引擎   │
-│  进程管理: 守护常驻 · 优雅启停 · 端口分配                  │
-├──────────────────────────────────────────────────────┤
-│ 基础设施层                                            │
-│  GGUF 解析 · 下载器 (HF/镜像/断点续传) · 硬件探测      │
-│  · 日志 · SQLite                                      │
-└──────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────┐
+│ 客户端                                                    │
+│  桌面 GUI (PySide6) · CLI (lmcli) · 精简 Web 页 (/)        │
+├──────────────────────────────────────────────────────────┤
+│ API 层 (双轨兼容)                                         │
+│  OpenAI /v1/* · Ollama /api/* · 决策 /v1/systemone · 管理  │
+├──────────────────────────────────────────────────────────┤
+│ 应用服务层                                                │
+│  模型注册表 (SQLite) · 会话 · 速度档案 · 配置审批 · 配置中心 │
+├──────────────────────────────────────────────────────────┤
+│ 引擎层 (多引擎注册表 + 自动路由 + 显存调度)                │
+│  llama · ternary · vLLM · d3 · d3-gguf · RWKV/ONNX/TRT    │
+│  自动分层 · 共存账本 · 决策钉选 · VRAM 仲裁 · 进程管理      │
+├──────────────────────────────────────────────────────────┤
+│ 基础设施层                                                │
+│  GGUF 解析 · 下载器 (HF/Ollama/镜像/断点续传) · 硬件探测    │
+│  · 日志 · SQLite · 安全 (token/响应头/路径夹紧)            │
+└──────────────────────────────────────────────────────────┘
 ```
 
 ## 引擎路由规则
@@ -240,8 +293,9 @@ curl http://localhost:8900/api/chat \
 | GGUF 声明决策类型（`<arch>.decision.type`，如 `vllm-d3`） | d3-gguf（自定义引擎 d3-master） |
 | Decision 3.0 safetensors 包目录（`MODEL_MANIFEST.json` + `d3_server.py`，System One 决策模型） | d3（venv 内 python.exe） |
 | HuggingFace 目录（`config.json` + `*.safetensors`） | vLLM |
+| `.bin` / `.onnx` / `.engine`（需先登记对应引擎） | RWKV / ONNX / TensorRT |
 
-路由结果在前端和 CLI 中明确展示，用户随时知道模型跑在哪个引擎上。
+primary 与 ternary 是**槽位**，不是引擎种类；槽位缺失时自动回落到另一个。路由结果在前端和 CLI 中明确展示，用户随时知道模型跑在哪个引擎上。
 
 ## 开发
 
@@ -249,32 +303,47 @@ curl http://localhost:8900/api/chat \
 # 安装依赖
 pip install -e ".[dev]"
 
-# 运行测试
-pytest
+# 运行测试（2026-10-25 基线：830 passed，约 99s）
+pytest -q
 
 # 格式化代码
 black lmloader/
 ```
 
+完整功能盘点（146 条，逐文件取证）见 [`功能清单.md`](功能清单.md)。
+
 ## 测试验证
 
 | 测试项 | 结果 |
 |--------|------|
-| GUI 启动（PySide6 + API 服务） | 通过 |
-| 双引擎检测（primary b11552 + ternary prism-stable，CUDA 可用） | 通过 |
-| 模型扫描（7 个 GGUF 模型 + mmproj） | 通过 |
-| 模型加载（llama3.2 3B → 端口 8100，GPU 999 层） | 通过 |
+| GUI 启动（PySide6 + 自动拉起 API 服务） | 通过 |
+| 双引擎槽检测（primary + ternary，CUDA 可用） | 通过 |
+| 模型扫描（GGUF + mmproj） | 通过 |
+| 模型加载 / 卸载（端口自动分配） | 通过 |
 | 对话推理（OpenAI 兼容 API） | 通过 |
-| 模型卸载 | 通过 |
-| 对话内模型切换（下拉框选中未加载模型自动拉起） | 通过 |
-| GUI 冷启动（infra 懒加载，窗口 import 545ms → 297ms） | 通过 |
-| 空闲 CPU 回落（httpx 连接池复用，35% → 0.4%） | 通过 |
-| 连接徽章自愈（2s 看门狗） | 通过 |
-| ConfigGuardian 配置审批锁 | 通过 |
-| 引擎一键回退 | 通过 |
-| CUDA 运行时自动检测与捆绑 | 通过 |
+| 对话内模型切换（未加载模型自动拉起） | 通过 |
+| 主题取色 / 热切换 / 壁纸（`test_theme_extract`、`test_chat_retheme`、`test_wallpaper`） | 通过 |
+| 自动分层 / 多模型共存（`test_offload_planner`、`test_coexistence_planner`） | 通过 |
+| 决策模型钉选（`test_pinned_decision_model`） | 通过 |
+| 速度档案（`test_run_stats`） | 通过 |
+| ConfigGuardian 配置审批（`test_download_config_guardian`） | 通过 |
+| Bearer token / 安全响应头 / 引擎路径夹紧（`test_api_security`） | 通过 |
+| 引擎一键更新 / 回退 / CUDA 运行时捆绑 | 通过 |
+| 全量测试 | 830 passed / 98.73s |
 
 ## 更新日志
+
+**未发布（v0.2.0 之后）**
+
+- **主题系统**：深/浅内置 + 自定义图片取色（47 个调色板令牌、WCAG 对比度回校）；壁纸铺满整窗，底图浓度与面板不透明度独立调节；热切换同步 QPalette
+- **显存与调度**：自动分层解算 `-ngl`、多模型共存联合账本、MoE 三级存储分层（`--n-cpu-moe`）、`--cache-ram` 上限、按 GGUF 实测张量计价、显存/内存七类分账
+- **决策模型**：钉选后切换与空闲看门狗都不卸载；新增 `/v1/systemone` 契约；`/v1/models` 与本地服务页标出决策模型
+- **速度档案页**：每模型高/中/低三档与最近 10 次实测，记录加载前后机器空闲，塌陷行单独标记
+- **模型库**：可登记外部根目录；运行配置回显改为真正会生效的那一份
+- **设置页**：按引擎/版本/服务/外观/路径/下载重排；自定义引擎可换二进制并回退；新增下载代理与 Ollama 目录设置
+- **安全**：Bearer token 控制面、安全响应头、自定义引擎二进制路径夹紧、配置变更审批（ConfigGuardian）、测试日志隔离
+- **修复**：更换主题后保存设置会卡住约 10 秒——下载配置在 UI 线程同步等待配置审批；现改为 worker 线程保存（超时覆盖审批窗口），服务端无实际变更时不再发起审批
+- **测试**：全量 830 项通过（2026-10-25）
 
 **v0.2.0**
 - 引擎从「双引擎」扩展为**多引擎自动路由**：新增 vLLM（HF/safetensors 目录）、d3（Decision 3.0 包，走 `/v1/systemone`）、d3-gguf（llama.cpp 决策 GGUF，自定义引擎），按模型格式/量化/决策类型自动选择
