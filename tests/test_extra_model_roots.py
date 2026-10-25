@@ -224,7 +224,8 @@ def test_extra_root_routes_are_declared_before_the_int_id_route():
 
 def test_gui_registers_in_a_thread_and_reenables_both_buttons_on_error():
     """登记一个整盘库要走几秒到几分钟，不能在 GUI 线程里做；失败后按钮必须回来。"""
-    src = (Path(sc.__file__).parent.parent / "gui" / "pages" / "models.py").read_text(encoding="utf-8")
+    from lmloader.gui.pages import models_pick
+    src = Path(models_pick.__file__).read_text(encoding="utf-8")
     body = src.split("def _register(self", 1)[1].split("\n    def ", 1)[0]
     assert "run_in_thread(do_register" in body
     assert "self.pick_btn.setEnabled(False)" in body
