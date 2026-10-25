@@ -492,9 +492,17 @@ class LMLoaderAPI:
         resp.raise_for_status()
         return resp.json()
 
-    def set_download_config(self, cfg: dict) -> dict:
+    def set_download_config(self, cfg: dict, timeout: float = 310.0) -> dict:
+        """Persist proxy / Ollama dir. Must be called off the UI thread.
+
+        The server gates this write behind ConfigGuardian's approval dialog
+        (5-minute timeout), and that dialog is driven by the GUI's own event
+        loop — a synchronous call would wait for itself and die at the client
+        timeout. The budget here must outlast the approval window.
+        """
         resp = http_post(
-            f"{self.base_url}/api/download/config", json=cfg, headers=self._headers(), timeout=10.0,
+            f"{self.base_url}/api/download/config", json=cfg, headers=self._headers(),
+            timeout=timeout,
         )
         resp.raise_for_status()
         return resp.json()

@@ -41,6 +41,7 @@ class SettingsPage(QWidget):
         self.api = api
         self._config_path = _get_config_path()  # FIXED: G4
         self._threads: list = []
+        self._download_save_pending = False
         self._custom_actions: dict[str, tuple] = {}
         self._custom_targets: dict[str, dict] = {}
         self._init_ui()
@@ -913,28 +914,36 @@ class SettingsPage(QWidget):
         form.addRow("", self.dl_status)
         return group
 
+    def _apply_download_config(self, cfg: dict):
+        # Only the SAVED value goes into the editable field. The detected
+        # path is read-only context — copying it into the field would make
+        # an unrelated save silently persist it.
+        self.dl_proxy.setText(cfg.get("proxy", "") or "")
+        self.dl_ollama_dir.setText(cfg.get("ollama_dir", "") or "")
+        detected = cfg.get("detected_ollama_root", "") or ""
+        saved = cfg.get("ollama_dir", "") or ""
+        if detected and not saved:
+            self.dl_ollama_detected.setText(
+                tr("settings.ollama_detected_empty").format(path=detected)
+            )
+        elif detected and saved and detected.lower() == saved.lower():
+            self.dl_ollama_detected.setText(
+                tr("settings.ollama_detected_current").format(path=detected)
+            )
+        else:
+            self.dl_ollama_detected.setText("")
+
     def _load_download_config(self):
-        try:
-            cfg = self.api.get_download_config()
-            # Only the SAVED value goes into the editable field. The detected
-            # path is read-only context — copying it into the field would make
-            # an unrelated save silently persist it.
-            self.dl_proxy.setText(cfg.get("proxy", "") or "")
-            self.dl_ollama_dir.setText(cfg.get("ollama_dir", "") or "")
-            detected = cfg.get("detected_ollama_root", "") or ""
-            saved = cfg.get("ollama_dir", "") or ""
-            if detected and not saved:
-                self.dl_ollama_detected.setText(
-                    tr("settings.ollama_detected_empty").format(path=detected)
-                )
-            elif detected and saved and detected.lower() == saved.lower():
-                self.dl_ollama_detected.setText(
-                    tr("settings.ollama_detected_current").format(path=detected)
-                )
-            else:
-                self.dl_ollama_detected.setText("")
-        except Exception:  # noqa: BLE001
-            pass
+        from lmloader.gui.api_client import run_in_thread
+
+        def fetch():
+            return self.api.get_download_config()
+
+        def on_result(cfg):
+            self._apply_download_config(cfg)
+
+        t = run_in_thread(fetch, on_result, lambda _err: None)
+        self._threads.append(t)
 
     def _browse_file(self, line_edit: QLineEdit):
         path, _ = QFileDialog.getOpenFileName(self, tr("settings.browse_file_title"), "", "Executables (*.exe);;All Files (*)")
@@ -1088,16 +1097,40 @@ class SettingsPage(QWidget):
 
         # The download config lives behind its own endpoint, so it is a second
         # write — reported in its own group rather than merged into this dialog.
-        try:
-            self.api.set_download_config({
+        # It MUST run off the UI thread: the endpoint waits for ConfigGuardian's
+        # approval dialog, and that dialog is driven by this same thread's poll
+        # timer. A synchronous POST would freeze until the client timeout,
+        # holding back the theme repaint that was just applied.
+        if not self._download_save_pending:
+            from lmloader.gui.api_client import run_in_thread
+
+            self._download_save_pending = True
+            self.dl_status.setText(tr("settings.download_saving"))
+            self.dl_status.setStyleSheet(f"color: {c('muted')};")
+            payload = {
                 "proxy": self.dl_proxy.text().strip(),
                 "ollama_dir": self.dl_ollama_dir.text().strip(),
-            })
-            self.dl_status.setText(tr("settings.download_saved"))
-            self.dl_status.setStyleSheet(f"color: {c('green')};")
-            self._load_download_config()
-        except Exception as e:  # noqa: BLE001
-            self.dl_status.setText(tr("settings.download_save_failed").format(err=str(e)))
-            self.dl_status.setStyleSheet(f"color: {c('red')};")
+            }
+
+            def fetch_download():
+                self.api.set_download_config(payload)
+                return self.api.get_download_config()
+
+            def on_download_saved(cfg):
+                self._download_save_pending = False
+                self._apply_download_config(cfg)
+                self.dl_status.setText(tr("settings.download_saved"))
+                self.dl_status.setStyleSheet(f"color: {c('green')};")
+
+            def on_download_error(err):
+                self._download_save_pending = False
+                self.dl_status.setText(
+                    tr("settings.download_save_failed").format(err=str(err)))
+                self.dl_status.setStyleSheet(f"color: {c('red')};")
+
+            t = run_in_thread(fetch_download, on_download_saved, on_download_error)
+            self._threads.append(t)
+        else:
+            self.dl_status.setText(tr("settings.download_saving"))
 
         QMessageBox.information(self, tr("settings.saved_title"), tr("settings.saved_msg"))

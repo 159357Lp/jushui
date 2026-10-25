@@ -392,7 +392,7 @@ def test_settings_does_not_load_the_detected_path_into_the_field():
 
     from lmloader.gui.pages.settings import SettingsPage
 
-    source = inspect.getsource(SettingsPage._load_download_config)
+    source = inspect.getsource(SettingsPage._apply_download_config)
     # The field may only ever take the saved value...
     assert 'cfg.get("ollama_dir", "") or ""' in source, (
         "the ollama_dir field must only receive the saved value"

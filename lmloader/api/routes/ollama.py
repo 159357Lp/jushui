@@ -304,6 +304,14 @@ async def get_download_config():
 @router.post("/api/download/config")
 async def set_download_config(body: DownloadConfigBody):
     import yaml
+
+    def _read_config() -> dict:
+        try:
+            with open("config.yaml", encoding="utf-8") as f:
+                return yaml.safe_load(f) or {}
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=500, detail=f"读取下载配置失败: {e}")
+
     if body.proxy is None and body.ollama_dir is None:
         # Nothing to do. Previously this fell through and wrote both keys as
         # empty strings, erasing the user's proxy / ollama_dir without any
@@ -313,49 +321,55 @@ async def set_download_config(body: DownloadConfigBody):
             detail="未提供任何字段：proxy / ollama_dir 至少需要一项（显式传空字符串才会清空）",
         )
 
-    # ---- guardian: ask user before changing config ----
+    # Diff BEFORE asking for approval. The settings page posts both keys on
+    # every save (a theme-only save included), and an unconditional guardian
+    # request made each one wait for a consent dialog with nothing to approve.
+    # A missing key and "" are the same stored value: config.yaml commonly has
+    # `proxy:` (None) while the GUI sends "".
+    cfg = _read_config()
     changes = {}
     if body.proxy is not None:
-        changes["proxy"] = body.proxy.strip()
+        new_proxy = body.proxy.strip()
+        if (cfg.get("proxy") or "") != new_proxy:
+            changes["proxy"] = new_proxy
     if body.ollama_dir is not None:
-        changes["ollama_dir"] = body.ollama_dir.strip()
-    req = await config_guardian.submit(
-        endpoint="POST /api/download/config",
-        description=f"修改下载配置：{changes}",
-        parameters=changes,
-    )
-    approved = await config_guardian.wait_for_approval(req)
-    if not approved:
-        raise HTTPException(status_code=403, detail="用户已拒绝此配置变更")
-    # ---- end guardian ----
+        new_dir = body.ollama_dir.strip()
+        if (cfg.get("ollama_dir") or "") != new_dir:
+            changes["ollama_dir"] = new_dir
 
-    try:
-        with open("config.yaml", encoding="utf-8") as f:
-            cfg = yaml.safe_load(f) or {}
-        changed = []
-        if body.proxy is not None:
-            new_proxy = body.proxy.strip()
-            if cfg.get("proxy", "") != new_proxy:
-                cfg["proxy"] = new_proxy
-                changed.append("proxy")
-        if body.ollama_dir is not None:
-            new_dir = body.ollama_dir.strip()
-            if cfg.get("ollama_dir", "") != new_dir:
-                cfg["ollama_dir"] = new_dir
-                changed.append("ollama_dir")
-        if changed:
+    if changes:
+        # ---- guardian: ask user before changing config ----
+        req = await config_guardian.submit(
+            endpoint="POST /api/download/config",
+            description=f"修改下载配置：{changes}",
+            parameters=changes,
+        )
+        approved = await config_guardian.wait_for_approval(req)
+        if not approved:
+            raise HTTPException(status_code=403, detail="用户已拒绝此配置变更")
+        # ---- end guardian ----
+        # Re-read: another approved write may have landed while we waited.
+        cfg = _read_config()
+
+    changed = []
+    for key, value in changes.items():
+        if (cfg.get(key) or "") != value:
+            cfg[key] = value
+            changed.append(key)
+    if changed:
+        try:
             with open("config.yaml", "w", encoding="utf-8") as f:
                 yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
             from lmloader.config import settings as _s
             _s._config.proxy = cfg.get("proxy", "")
             _s._config.ollama_dir = cfg.get("ollama_dir", "")
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=f"保存下载配置失败: {e}")
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=500, detail=f"保存下载配置失败: {e}")
     return {
         "status": "ok",
         "changed": changed,
-        "proxy": cfg.get("proxy", ""),
-        "ollama_dir": cfg.get("ollama_dir", ""),
+        "proxy": cfg.get("proxy") or "",
+        "ollama_dir": cfg.get("ollama_dir") or "",
     }
 
 
