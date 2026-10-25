@@ -1035,3 +1035,136 @@ def test_live_area_shows_the_occupancy_reading_of_the_running_model(qapp):
     # 没报的那只不许冒出 0
     assert joined.count("缓存 0 条") == 0, "没解析到过就要写没报，不能显示成空缓存"
     assert joined.count("内存 0.0G") == 0, "没测到的空闲量不能显示成 0，那会被读成已确诊"
+
+
+# ---------------------------------------------------------------------- 换主题重绘
+
+@pytest.fixture
+def restore_theme(qapp):
+    """apply_theme() 改的是模块全局，不复原会把后面每条判据的调色板带走。"""
+    from lmloader.gui import styles
+
+    before = styles.current_theme
+    yield
+    styles.apply_theme(qapp, before)
+
+
+@pytest.fixture
+def qt_pages(qapp):
+    """建出来的页面必须 deleteLater。
+
+    裸留 top-level QWidget 到进程退出，Qt 拆栈时会在子进程里 fast-fail
+    （0xC0000409）—— 测试全绿但退出码非 0，变异台会把这种轮子读成"红"。
+    """
+    created = []
+    yield created
+    for page in reversed(created):
+        page.deleteLater()
+
+
+def _archive_entry(name: str, tps: float) -> dict:
+    """收起状态的一行档案：页面只读 model_name/count/high/median/low。"""
+    view = lambda v: {"decode_tps": v, "ts": "2026-10-26 10:00:00",  # noqa: E731
+                      "cfg": {}, "env": {}, "args": ["-m", name]}
+    return {"model_name": name, "count": 3,
+            "high": view(tps), "median": view(tps / 2), "low": view(tps / 8),
+            "recent": []}
+
+
+def _archive_frames(page) -> list:
+    out = []
+    for i in range(page.rows_layout.count()):
+        widget = page.rows_layout.itemAt(i).widget()
+        if widget is not None:
+            out.append(widget)
+    return out
+
+
+def test_retheme_repaints_everything_baked_at_build_time(qapp, restore_theme, qt_pages):
+    """切主题后这页"次次像换了主题"：归档行停在旧调色板，实时区却每 3 秒重建跟上了。
+
+    判据不比对"变了几个色值"，而是要求重绘出来的页和"在新主题下现建的页"逐字节一致 ——
+    现建的页就是正确答案，配色算法以后怎么改都不用动这条。
+    """
+    from PySide6.QtWidgets import QLabel
+
+    from lmloader.gui import styles
+    from lmloader.gui.pages.run_stats import RunStatsPage
+
+    models = [_archive_entry("bonsai.gguf", 88.0), _archive_entry("d3.gguf", 12.4)]
+    loaded = [{"model": {"name": "bonsai.gguf"}, "metrics": {"tg_final": 88.0}}]
+    payload = {"models": models, "total": 6}
+
+    def build():
+        page = RunStatsPage(object())
+        qt_pages.append(page)
+        page._render_archive(payload)
+        page._render_live(loaded)
+        qapp.processEvents()
+        return page
+
+    def painted(page):
+        """按布局取"屏幕上真有的控件"。
+
+        不能用 findChildren 数：重建时旧控件是 deleteLater，processEvents 不处理
+        DeferredDelete，孤儿会留在孩子名单里冒充"没重绘干净"。
+        """
+        rows = [(frame.styleSheet(),
+                 [label.styleSheet() for label in frame.findChildren(QLabel)])
+                for frame in _archive_frames(page)]
+        live = []
+        for i in range(page.live_host.count()):
+            widget = page.live_host.itemAt(i).widget()
+            if widget is not None:
+                live.append((widget.styleSheet(), widget.text()))
+        return rows, live
+
+    styles.apply_theme(qapp, "dark")
+    dark_rows, _ = painted(build())
+    assert len(dark_rows) == 2, dark_rows
+
+    page = build()
+    styles.apply_theme(qapp, "light")
+    page.retheme()
+    after = painted(page)
+
+    assert len(after[0]) == 2, "retheme 把归档行清成了空列表 —— 它没接住上一次的真载荷"
+    reference = painted(build())
+    assert after == reference, (
+        "重绘后的页面和「在新主题下现建的页面」不一致："
+        f"\n{after}\n{reference}")
+    assert after[0] != dark_rows, "暗/亮两套 surface 烘出来一模一样，这条对比是空的"
+
+
+def test_retheme_before_the_first_fetch_invents_nothing(qapp, restore_theme, qt_pages):
+    """没取过数时 retheme 什么都不许画 —— 凭空补一行"还没有记录"是把未知说成确诊。"""
+    from lmloader.gui.pages.run_stats import RunStatsPage
+
+    page = RunStatsPage(object())
+    qt_pages.append(page)
+    page.retheme()
+    qapp.processEvents()
+    assert _archive_frames(page) == [], "一行数据都没取过，档案区不该冒出内容"
+    assert page.live_host.count() == 0, "实时区同理：没取过数就别说「没有正在跑的模型」"
+
+
+def test_every_page_that_declares_retheme_is_driven_by_theme_change():
+    """页面自己声明了 retheme，窗口换主题时就必须调它。
+
+    档案页的钩子写了好几年没人调，症状是"每次进这页都像换了主题"，只有靠眼睛才发现。
+    这条把"声明"和"驱动"绑死：以后加一页忘了接线，或者把钩子摘了却留着调用，都先红。
+    """
+    from lmloader.gui import window as window_mod
+
+    src = _window_src()
+    handler = src.split("def _on_theme_changed", 1)[1].split("\n    def ", 1)[0]
+    driven = set(re.findall(r"self\.(\w+_page)\.retheme\(\)", handler))
+
+    init = src.split("def _init_pages", 1)[1].split("\n    def ", 1)[0]
+    declared = {attr for attr, cls_name in re.findall(r"self\.(\w+_page) = (\w+)\(", init)
+                if "retheme" in getattr(window_mod, cls_name).__dict__}
+
+    assert declared, "没有一个页面声明 retheme —— 判据空转"
+    assert declared == driven, (
+        f"声明了却没被驱动：{sorted(declared - driven)}；"
+        f"驱动了却没声明：{sorted(driven - declared)}")

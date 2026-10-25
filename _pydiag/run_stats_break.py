@@ -234,6 +234,30 @@ ANCHORS = [
      "            instance.run_env[\"host\"] = run_stats.host_with_after(\n"
      "                instance.run_env.get(\"host\"), await _host_free_snapshot())\n",
      "test_the_after_load_reading_lands_between_spawn_and_registration"),
+    # ---- 2026-10-26 换主题后档案页"半新半旧"（钩子没人调 / 载荷没接住）----
+    ("B32 换主题时窗口不再重绘档案页",
+     "lmloader/gui/window.py",
+     "        if hasattr(self.run_stats_page, \"retheme\"):\n"
+     "            self.run_stats_page.retheme()\n",
+     "",
+     "test_every_page_that_declares_retheme_is_driven_by_theme_change"),
+    ("B33 retheme 拿不到上一次的归档载荷",
+     "lmloader/gui/pages/run_stats.py",
+     "        self._last_models = models\n",
+     "",
+     "test_retheme_repaints_everything_baked_at_build_time"),
+    ("B34 retheme 拿不到上一次的实时载荷",
+     "lmloader/gui/pages/run_stats.py",
+     "        self._last_loaded = loaded\n",
+     "",
+     "test_retheme_repaints_everything_baked_at_build_time"),
+    ("B35 重绘时只搬色值、把归档行清成空列表",
+     "lmloader/gui/pages/run_stats.py",
+     "        if self._last_models is not None:\n"
+     "            self._rebuild(self._last_models)\n",
+     "        if self._last_models is not None:\n"
+     "            self._rebuild([])\n",
+     "test_retheme_repaints_everything_baked_at_build_time"),
 ]
 
 

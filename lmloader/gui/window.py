@@ -144,6 +144,12 @@ class MainWindow(QMainWindow):
             self.chat_page.retheme()
         if hasattr(self.logs_page, "retheme"):
             self.logs_page.retheme()
+        # The archive rows bake surface/ink into inline QSS when they're built and
+        # only rebuild when a model's run count changes, so a theme switch left
+        # them in the old palette next to a live area that repaints every 3s —
+        # which read as "this page switched themes every time I opened it".
+        if hasattr(self.run_stats_page, "retheme"):
+            self.run_stats_page.retheme()
         if (self.stack.currentWidget() is self.monitor_page
                 and hasattr(self.monitor_page, "on_navigate")):
             self.monitor_page.on_navigate()

@@ -100,6 +100,8 @@ class RunStatsPage(QWidget):
         self._stale = 0
         self._expanded: set[str] = set()
         self._payload_key = None
+        self._last_models: list | None = None
+        self._last_loaded: list | None = None
         self._init_ui()
 
     # ------------------------------------------------------------------ 界面骨架
@@ -141,7 +143,16 @@ class RunStatsPage(QWidget):
         self._timer.stop()
 
     def retheme(self):
-        self._rebuild(getattr(self, "_last_models", None) or [])
+        """归档行的底色和墨色是建行那一刻烘进内联 QSS 的，换主题不会自己重画。
+
+        实时区每次刷新都重建（所以只有它跟上主题），两边一起重绘才不会出现
+        "半新半旧看着像这页换过主题"。没取过数时什么都不重绘 —— 凭空补一行
+        "暂无"是把未知说成确诊。
+        """
+        if self._last_loaded is not None:
+            self._render_live(self._last_loaded)
+        if self._last_models is not None:
+            self._rebuild(self._last_models)
 
     # ------------------------------------------------------------------ 取数
 
@@ -173,6 +184,7 @@ class RunStatsPage(QWidget):
         run_in_thread(fetch, on_result, on_error)
 
     def _render_live(self, loaded):
+        self._last_loaded = loaded
         while self.live_host.count():
             item = self.live_host.takeAt(0)
             if item.widget():
@@ -212,6 +224,7 @@ class RunStatsPage(QWidget):
 
     def _render_archive(self, stats):
         models = stats.get("models") or []
+        self._last_models = models
         total = stats.get("total")
         if total in (0, None):
             self.status_label.setText(tr("runstats.empty"))
