@@ -313,6 +313,17 @@ class CustomThemeRow(QWidget):
         self._strength.setRange(0, 100)
         self._panel = QSlider(Qt.Horizontal)
         self._panel.setRange(0, 100)
+        # valueChanged fires per pixel and a preview repolishes a page (~35ms).
+        # A single-shot timer restarted on every notch would behave like a
+        # debounce and fire only after the drag stops (the slider then feels
+        # dead). Instead: a repeating tick runs while the slider is down and
+        # always renders the latest value, at most ~25fps.
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(False)
+        self._preview_timer.setInterval(40)
+        self._preview_timer.timeout.connect(self._do_preview)
+        self._last_preview = None
+
         self._readouts = {}
         for row, (key, slider) in enumerate((
                 ("settings.wallpaper_strength", self._strength),
@@ -324,6 +335,8 @@ class CustomThemeRow(QWidget):
             grid.addWidget(readout, row, 2)
             self._readouts[slider] = readout
             slider.valueChanged.connect(self._on_wp_slide)
+            slider.sliderPressed.connect(self._preview_timer.start)
+            slider.sliderReleased.connect(self._on_slider_released)
         layout.addWidget(self._wp_box)
 
         # 拖动时只预览；停手 400ms 才落盘，避免每格都重写配置和重建页面。
@@ -362,9 +375,25 @@ class CustomThemeRow(QWidget):
 
     def _on_wp_slide(self):
         self._paint_readouts()
+        # First notch renders immediately (the slider must never feel dead), then
+        # the repeating tick keeps up while the drag continues.
+        if not self._preview_timer.isActive():
+            self._do_preview()
+            self._preview_timer.start()
+        self._commit_timer.start()
+
+    def _on_slider_released(self):
+        self._preview_timer.stop()
+        self._do_preview()
+
+    def _do_preview(self):
+        signature = (self._strength.value(), self._panel.value(),
+                     self._wp_enable.isChecked())
+        if signature == self._last_preview:
+            return
+        self._last_preview = signature
         preview_wallpaper(self._wp_source(), self._wp_enable.isChecked(),
                           self._strength.value(), self._panel.value())
-        self._commit_timer.start()
 
     def _on_wp_toggle(self, checked: bool):
         for slider in (self._strength, self._panel):
@@ -373,9 +402,12 @@ class CustomThemeRow(QWidget):
 
     def _commit_wallpaper(self):
         self._commit_timer.stop()
+        self._preview_timer.stop()
         self._paint_readouts()
         save_wallpaper(self._wp_enable.isChecked(), self._strength.value(),
                        self._panel.value())
+        self._last_preview = (self._strength.value(), self._panel.value(),
+                              self._wp_enable.isChecked())
         preview_wallpaper(self._wp_source(), self._wp_enable.isChecked(),
                           self._strength.value(), self._panel.value())
         self.theme_applied.emit("custom")

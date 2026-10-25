@@ -67,7 +67,9 @@ def test_apply_palette_persists_and_selects(scratch, picture):
     stored = apply_palette(picture, _extract(picture))
     ui = read_ui(scratch)
     assert ui["theme"] == "custom", "应用了调色板却没换主题，下次启动还是内置那套"
-    assert len(ui["custom_theme"]["tokens"]) == 47
+    assert set(ui["custom_theme"]["tokens"]) >= set(
+        styles.theme_tokens(ui["custom_theme"]["base"])), \
+        "存下来的令牌不够渲染主题（新增令牌没跟着取色器走）"
     assert HEX6.match(next(iter(ui["custom_theme"]["tokens"].values())))
     assert Path(ui["custom_theme"]["source"]) == stored and stored.exists()
     assert stored.parent.name == "themes"
@@ -131,7 +133,7 @@ def test_active_theme_hands_back_the_tokens(scratch, picture):
     base, overrides = ui_config.active_theme()
     assert base == ex.base
     assert overrides["accent"] == ex.tokens["accent"]
-    assert len(overrides) == 47
+    assert set(overrides) == set(ex.tokens), "落盘的令牌集合与取色结果不一致"
 
 
 def test_builtin_selection_ignores_a_stored_palette(scratch, picture):

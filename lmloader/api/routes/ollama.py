@@ -2,16 +2,19 @@
 
 import json
 import asyncio
+import math
+from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import Any, Optional
+from typing import Any, Optional, Union
 import time
 import httpx
 
 from lmloader.infra.database import db
 from lmloader.infra.model_names import resolve_model, normalize_spec
 from lmloader.infra.guardian import config_guardian
+from lmloader.infra.keep_alive import parse_keep_alive
 from lmloader.engine.lifecycle import lifecycle
 from lmloader.logger import logger
 
@@ -29,14 +32,20 @@ class OllamaChatRequest(BaseModel):
     stream: bool = True
     options: Optional[dict] = None
     format: Optional[str] = None
+    # Ollama residency control: absent = server default, 0 = unload after this
+    # response, negative = no idle timeout, number/string = seconds or "5m".
+    keep_alive: Optional[Union[int, float, str]] = None
 
 
 class OllamaGenerateRequest(BaseModel):
     model: str
-    prompt: str
+    # Empty is legal: Ollama uses {"model": x, "keep_alive": 0} with no prompt to
+    # unload, and {"model": x, "keep_alive": -1} to preload without generating.
+    prompt: str = ""
     system: Optional[str] = None
     stream: bool = True
     options: Optional[dict] = None
+    keep_alive: Optional[Union[int, float, str]] = None
 
 
 async def _find_and_load_model(name: str):
@@ -62,6 +71,32 @@ async def _find_and_load_model(name: str):
             raise HTTPException(status_code=500, detail=f"Failed to auto-load model: {e}")
 
     raise HTTPException(status_code=500, detail=f"Model '{name}' could not be loaded")
+
+
+def _apply_keep_alive(instance, raw) -> Optional[float]:
+    """Parse and attach this request's keep_alive. Returns seconds (0=unload now)."""
+    if raw is None:
+        # Ollama's OLLAMA_KEEP_ALIVE=0 means "unload after every response".
+        # Honouring that here keeps the server default semantically identical
+        # instead of silently turning it into "auto-unload disabled".
+        from lmloader.config import settings as _settings
+        default_minutes = getattr(_settings.router, "idle_unload_minutes", 5)
+        seconds = 0.0 if (default_minutes or 0) <= 0 else None
+    else:
+        try:
+            seconds = parse_keep_alive(raw)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    instance.apply_keep_alive(seconds)
+    return seconds
+
+
+async def _unload_quiet(instance) -> None:
+    """Unload for keep_alive=0; a failure must not corrupt the response."""
+    try:
+        await lifecycle.unload_model(instance.model.name)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"keep_alive=0 卸载 {instance.model.name} 失败：{e}")
 
 
 def _build_ollama_model_entry(model_record) -> dict:
@@ -100,9 +135,77 @@ async def list_tags():
     }
 
 
+@router.get("/api/ps")
+async def ps():
+    """Ollama-compatible list of models currently resident in 掬水.
+
+    Ollama clients (and the VRAM arbiter) use /api/ps to learn what is loaded
+    before deciding what to evict; without it they see an empty list and assume
+    nothing is resident.
+    """
+    loaded = await lifecycle.get_loaded_models()
+    from lmloader.config import settings as _settings
+    default_minutes = getattr(_settings.router, "idle_unload_minutes", 5) or 5
+    models = []
+    for item in loaded:
+        record = item.get("model", {}) or {}
+        name = record.get("name", "")
+        display = name if (name.endswith(".gguf") or ":" in name) else f"{name}:latest"
+        keep_alive = item.get("keep_alive_seconds")
+        last_active = item.get("last_active_at") or time.time()
+        if keep_alive is None:
+            expiry_seconds = default_minutes * 60.0
+        elif math.isinf(keep_alive):
+            expiry_seconds = None          # pinned: no idle timeout
+        else:
+            expiry_seconds = keep_alive
+        expires_at = None
+        if expiry_seconds is not None:
+            expires_at = datetime.fromtimestamp(
+                last_active + expiry_seconds, timezone.utc
+            ).isoformat().replace("+00:00", "Z")
+        models.append({
+            "name": display,
+            "model": display,
+            "size": record.get("size", 0),
+            "size_vram": record.get("size", 0),
+            "digest": f"sha256:{record.get('id', '')}",
+            "details": {
+                "parent_model": "",
+                "format": "gguf",
+                "family": record.get("architecture", ""),
+                "families": [record.get("architecture", "")],
+                "parameter_size": record.get("parameters", ""),
+                "quantization_level": record.get("quantization", ""),
+            },
+            # Ollama contract: when this entry will be unloaded, or null when it
+            # is pinned (negative keep_alive).
+            "expires_at": expires_at,
+        })
+    return {"models": models}
+
+
 @router.post("/api/generate")
 async def generate(request: OllamaGenerateRequest):
     instance = await _find_and_load_model(request.model)
+    keep_alive = _apply_keep_alive(instance, request.keep_alive)
+    unload_after = keep_alive == 0.0
+
+    # No prompt = residency control only (Ollama's unload/preload form). The
+    # engine must not be asked to generate an empty message.
+    if not request.prompt.strip():
+        result = {
+            "model": instance.model.name,
+            "created_at": int(time.time()),
+            "response": "",
+            "done": True,
+            "total_duration": 0,
+            "eval_count": 0,
+        }
+        if unload_after:
+            await _unload_quiet(instance)
+            result["done_reason"] = "unload"
+        return result
 
     messages = []
     if request.system:
@@ -118,7 +221,10 @@ async def generate(request: OllamaGenerateRequest):
 
     if request.stream:
         return StreamingResponse(
-            _stream_generate(instance, body),
+            _stream_with_unload(
+                _stream_generate(instance, body, unload_after=unload_after),
+                instance, unload_after,
+            ),
             media_type="application/x-ndjson",
         )
 
@@ -131,7 +237,7 @@ async def generate(request: OllamaGenerateRequest):
     data = response.json()
     content = data["choices"][0]["message"]["content"]
 
-    return {
+    result = {
         "model": instance.model.name,
         "created_at": int(time.time()),
         "response": content,
@@ -139,9 +245,13 @@ async def generate(request: OllamaGenerateRequest):
         "total_duration": 0,
         "eval_count": data.get("usage", {}).get("completion_tokens", 0),
     }
+    if unload_after:
+        await _unload_quiet(instance)
+        result["done_reason"] = "unload"
+    return result
 
 
-async def _stream_generate(instance, body: dict):
+async def _stream_generate(instance, body: dict, unload_after: bool = False):
     url = f"{instance.base_url}/v1/chat/completions"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(300.0)) as client:
@@ -182,12 +292,44 @@ async def _stream_generate(instance, body: dict):
         "response": "",
         "done": True,
         "total_duration": 0,
+        **({"done_reason": "unload"} if unload_after else {}),
     }) + "\n"
+
+
+async def _stream_with_unload(inner, instance, unload_after: bool):
+    """Drain ``inner`` then honour keep_alive=0.
+
+    The unload lives in ``finally`` so a client disconnect mid-stream still frees
+    the card — and it runs *after* the last chunk, never during the response.
+    """
+    try:
+        async for chunk in inner:
+            yield chunk
+    finally:
+        if unload_after:
+            await _unload_quiet(instance)
 
 
 @router.post("/api/chat")
 async def chat(request: OllamaChatRequest):
     instance = await _find_and_load_model(request.model)  # FIXED: B3
+    keep_alive = _apply_keep_alive(instance, request.keep_alive)
+    unload_after = keep_alive == 0.0
+
+    # Empty messages = residency control only (see /api/generate above).
+    if not request.messages:
+        result = {
+            "model": instance.model.name,
+            "created_at": int(time.time()),
+            "message": {"role": "assistant", "content": ""},
+            "done": True,
+            "total_duration": 0,
+            "eval_count": 0,
+        }
+        if unload_after:
+            await _unload_quiet(instance)
+            result["done_reason"] = "unload"
+        return result
 
     messages = [{"role": m.role, "content": m.content} for m in request.messages]
     body = {
@@ -199,7 +341,10 @@ async def chat(request: OllamaChatRequest):
 
     if request.stream:
         return StreamingResponse(
-            _stream_chat(instance, body),
+            _stream_with_unload(
+                _stream_chat(instance, body, unload_after=unload_after),
+                instance, unload_after,
+            ),
             media_type="application/x-ndjson",
         )
 
@@ -212,7 +357,7 @@ async def chat(request: OllamaChatRequest):
     data = response.json()
     msg = data["choices"][0]["message"]
 
-    return {
+    result = {
         "model": instance.model.name,
         "created_at": int(time.time()),
         "message": {"role": msg["role"], "content": msg["content"]},
@@ -220,9 +365,13 @@ async def chat(request: OllamaChatRequest):
         "total_duration": 0,
         "eval_count": data.get("usage", {}).get("completion_tokens", 0),
     }
+    if unload_after:
+        await _unload_quiet(instance)
+        result["done_reason"] = "unload"
+    return result
 
 
-async def _stream_chat(instance, body: dict):
+async def _stream_chat(instance, body: dict, unload_after: bool = False):
     url = f"{instance.base_url}/v1/chat/completions"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(300.0)) as client:
@@ -263,6 +412,7 @@ async def _stream_chat(instance, body: dict):
         "message": {"role": "assistant", "content": ""},
         "done": True,
         "total_duration": 0,
+        **({"done_reason": "unload"} if unload_after else {}),
     }) + "\n"
 
 

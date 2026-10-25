@@ -96,7 +96,9 @@ class DownloadConfig(BaseModel):
 
 
 class RouterConfig(BaseModel):
-    idle_unload_minutes: int = 30
+    # Ollama's default OLLAMA_KEEP_ALIVE is 5 minutes; a request may override it
+    # per call with keep_alive (0 = unload now, negative = no idle timeout).
+    idle_unload_minutes: int = 5
     max_concurrent_models: int = 1
     auto_unload_on_switch: bool = True
 
@@ -110,6 +112,30 @@ class VllmConfig(BaseModel):
     gpu_memory_utilization: float = 0.85
     # Cap per-request context; None = use the model's built-in max.
     max_model_len: Optional[int] = None
+
+
+class VramArbiterConfig(BaseModel):
+    """ComfyUI ↔ LLM 显存仲裁（见 engine/vram_arbiter.py）。
+
+    Ollama/llama-server 不会因为 ComfyUI 加载模型就自己卸载——这份配置决定
+    掬水是否代为仲裁：ComfyUI 队列一忙就卸载空闲模型，任务结束后再拉回来。
+    """
+
+    enabled: bool = True
+    comfyui_url: str = "http://127.0.0.1:8188"
+    backend: str = "self"          # self = 掬水自己的引擎；ollama = 外部 ollama serve
+    ollama_url: str = "http://127.0.0.1:11434"
+    poll_interval: float = 1.5
+    # 最近 N 秒内有活动（可能正在生成）的模型不卸载，避免打断请求。
+    min_idle_seconds: float = 15.0
+    unload_on_busy: bool = True
+    restore_after_job: bool = True
+    # ComfyUI 执行完仍缓存模型；不先 /free 就拉起 LLM 可能 OOM。
+    free_comfyui_before_restore: bool = True
+    free_settle_seconds: float = 2.0
+    # 队列空后等这么久才算“任务结束”，避免批量任务之间的空隙被当成结束。
+    idle_settle_seconds: float = 3.0
+    restore_keep_alive: str = "5m"
 
 
 class ServerConfig(BaseModel):
@@ -149,6 +175,7 @@ class AppConfig(BaseModel):
     download: DownloadConfig = DownloadConfig()
     router: RouterConfig = RouterConfig()
     vllm: VllmConfig = VllmConfig()
+    vram_arbiter: VramArbiterConfig = VramArbiterConfig()
     server: ServerConfig = ServerConfig()
     database: DatabaseConfig = DatabaseConfig()
     logging: LoggingConfig = LoggingConfig()
@@ -227,6 +254,10 @@ class Settings:
     @property
     def vllm(self) -> VllmConfig:
         return self._config.vllm
+
+    @property
+    def vram_arbiter(self) -> VramArbiterConfig:
+        return self._config.vram_arbiter
 
     @property
     def server(self) -> ServerConfig:

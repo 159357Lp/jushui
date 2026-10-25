@@ -2,6 +2,7 @@
 
 import sys
 import subprocess
+import threading
 import time
 import os
 import signal
@@ -66,6 +67,16 @@ def _acquire_single_instance():
     return ("shm", single)
 
 
+def _spawn_backend():
+    """Start ``lmloader serve`` as a detached child (no console window)."""
+    return subprocess.Popen(
+        [sys.executable, "-m", "lmloader.cli", "serve"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        **_no_window(),
+    )
+
+
 def _ensure_backend():  # FIXED: G5
     """Start the backend server if it isn't running — without blocking the UI.
 
@@ -85,12 +96,72 @@ def _ensure_backend():  # FIXED: G5
     except Exception:
         pass
 
-    return subprocess.Popen(
-        [sys.executable, "-m", "lmloader.cli", "serve"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        **_no_window(),
-    )
+    return _spawn_backend()
+
+
+class _BackendSupervisor(threading.Thread):
+    """Keep 127.0.0.1:8900 answering for the whole GUI session.
+
+    Ollama's daemon is always listening; 掬水 started uvicorn once at launch and
+    never looked again. A backend that died afterwards left every client (and
+    the UI itself) with "服务器未运行" until the whole app was restarted — which
+    is exactly the failure this thread removes. It probes /health and respawns
+    after 4 consecutive misses (~20s, long enough for an honest cold boot).
+
+    The API being up does not imply a model is loaded: /v1/* load on demand, so
+    a client can connect the moment the GUI opens.
+    """
+
+    PROBE_INTERVAL = 5.0
+    FAILURES_BEFORE_RESTART = 4
+
+    def __init__(self, proc, stop_event: threading.Event):
+        super().__init__(name="lmloader-backend-supervisor", daemon=True)
+        self._proc = proc if isinstance(proc, subprocess.Popen) else None
+        # NB: must not be called ``_stop`` — Thread defines a private ``_stop()``
+        # method that join()/bootstrap() invoke; shadowing it raises
+        # "TypeError: 'Event' object is not callable" on shutdown.
+        self._stop_event = stop_event
+
+    @property
+    def proc(self):
+        return self._proc
+
+    @staticmethod
+    def _healthy() -> bool:
+        from lmloader.gui.api_client import http_get
+        try:
+            return http_get("http://127.0.0.1:8900/health", timeout=1.0).status_code == 200
+        except Exception:
+            return False
+
+    def run(self):
+        from lmloader.logger import logger
+
+        misses = 0
+        while not self._stop_event.wait(self.PROBE_INTERVAL):
+            if self._healthy():
+                misses = 0
+                continue
+            misses += 1
+            if misses < self.FAILURES_BEFORE_RESTART:
+                continue
+            current = self._proc
+            if current is not None and current.poll() is None:
+                # Alive but not answering (hung engine / stalled loop): replace it.
+                logger.warning("[gui] 后端健康检查连续失败，重启后端进程")
+                try:
+                    current.terminate()
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                logger.warning("[gui] 后端已退出，自动重新拉起")
+            try:
+                self._proc = _spawn_backend()
+            except Exception as e:  # noqa: BLE001
+                logger.error(f"[gui] 后端重启失败：{e}")
+                self._proc = None
+            misses = 0
 
 
 def main():
@@ -115,6 +186,11 @@ def main():
     app.setStyle("Fusion")
 
     backend_proc = _ensure_backend()
+    # 后端常驻守护：整个会话期间 8900 必须一直有人应答（Ollama 式）。
+    # _ensure_backend 只负责"打开时就有一个"，这里负责"中途崩了也还有"。
+    backend_stop = threading.Event()
+    supervisor = _BackendSupervisor(backend_proc, backend_stop)
+    supervisor.start()
 
     from lmloader.gui.styles import apply_theme
     from lmloader.gui.ui_config import theme_request
@@ -126,7 +202,8 @@ def main():
 
     exit_code = app.exec()
 
-    _shutdown_backend(backend_proc)
+    backend_stop.set()
+    _shutdown_backend(supervisor.proc or backend_proc)
 
     sys.exit(exit_code)
 

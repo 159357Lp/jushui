@@ -33,6 +33,8 @@ CONTRAST_TARGETS = {
     "fg_on_bg": 4.5,
     "muted_on_bg": 4.5,
     "fg_on_surface": 4.5,
+    "muted_on_surface": 4.5,
+    "title_on_surface": 7.0,
     "accent_on_bg": 3.0,
     "on_accent": 4.5,
     "sidebar_fg_on_sidebar": 4.5,
@@ -312,6 +314,10 @@ def extract_palette(path: str | Path, base: str | None = None, k: int = 12) -> E
 
     tokens = {
         "bg": to_hex(bg), "surface": to_hex(surface), "surface_hover": to_hex(surface_hover),
+        # 面板不透明度会把上面三个洗成 rgba；这两个是不洗的实底对应值，供表单页
+        # （solidPanel）用。少了它们，自定义配色一开壁纸，表单页实底会退回内置
+        # 主题的 #0d1117，不跟图走。
+        "bg_solid": to_hex(bg), "surface_solid": to_hex(surface),
         "btn": to_hex(btn), "btn_hover": to_hex(btn_hover), "border": to_hex(border),
         "dim": to_hex(dim), "muted": to_hex(muted), "fg": to_hex(fg), "title": to_hex(title),
         "accent": to_hex(accent), "accent_soft": accent_soft,
@@ -341,7 +347,9 @@ def extract_palette(path: str | Path, base: str | None = None, k: int = 12) -> E
         ("fg", "bg", "fg_on_bg"),
         ("fg", "surface", "fg_on_surface"),      # cards are lighter than the canvas
         ("title", "bg", "title_on_bg"),
+        ("title", "surface", "title_on_surface"),  # model name also sits on cards
         ("muted", "bg", "muted_on_bg"),
+        ("muted", "surface", "muted_on_surface"),  # the list columns paint on cards
         ("sidebar_fg", "sidebar", "sidebar_fg_on_sidebar"),
         ("sidebar_active_fg", "sidebar", "sidebar_active_fg_on_sidebar"),
         ("log_fg", "log_bg", "log_fg_on_log_bg"),
@@ -362,6 +370,8 @@ def extract_palette(path: str | Path, base: str | None = None, k: int = 12) -> E
         "fg_on_bg": contrast(to_rgb(tokens["fg"]), bg),
         "muted_on_bg": contrast(to_rgb(tokens["muted"]), bg),
         "fg_on_surface": contrast(to_rgb(tokens["fg"]), to_rgb(tokens["surface"])),
+        "muted_on_surface": contrast(to_rgb(tokens["muted"]), to_rgb(tokens["surface"])),
+        "title_on_surface": contrast(to_rgb(tokens["title"]), to_rgb(tokens["surface"])),
         "accent_on_bg": contrast(to_rgb(tokens["accent"]), bg),
         "on_accent": contrast(to_rgb(tokens["on_accent"]), to_rgb(tokens["accent"])),
         "sidebar_fg_on_sidebar": contrast(to_rgb(tokens["sidebar_fg"]), to_rgb(tokens["sidebar"])),

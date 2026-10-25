@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QListWidget, QListWidgetItem,
     QPushButton, QLabel, QMessageBox, QListView,
     QDialog, QFormLayout, QSpinBox, QCheckBox, QComboBox,
-    QSizePolicy, QFileDialog, QMenu,
+    QSizePolicy, QFileDialog, QMenu, QLineEdit,
 )
 from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication
@@ -62,9 +62,8 @@ COL_WIDTHS = {
     "copy":    32,
     "cfg":     64,
     "quant":   88,
-    "author":  92,
-    "params":  46,
-    "arch":    62,
+    "params":  64,
+    "arch":    84,
     "fmt":     44,
     "size":    62,
     "badge":   62,
@@ -77,10 +76,9 @@ COL_WIDTHS = {
 
 # Columns that get a wider share when a sparser mode frees up room, so the
 # visible ones stay readable instead of collapsing to 8-character stubs.
-# mode id -> {column: width}
-MODE_WIDTH_OVERRIDES = {
-    "compact": {"params": 60, "arch": 84},
-}
+# mode id -> {column: width}. Kept empty: the base widths already clear the
+# 976px compact threshold, and widening here pushed compact past it.
+MODE_WIDTH_OVERRIDES = {}
 
 # Densest first. "hidden" lists the optional columns a mode drops; "name_min"
 # is the floor the elastic name column may shrink to in that mode.
@@ -91,11 +89,11 @@ MODE_WIDTH_OVERRIDES = {
 # would drop straight to minimal and lose params/arch/format there.
 LAYOUT_MODES = (
     {"id": "full",    "hidden": (),                                    "name_min": 168},
-    {"id": "compact", "hidden": ("author", "fmt"),                     "name_min": 144},
+    {"id": "compact", "hidden": ("fmt",),                              "name_min": 144},
     # name_min 100 leaves headroom for the narrowest supported layout: a 1000px
     # window with the rail expanded leaves a ~774px viewport, and QListWidget's
     # frame plus item spacing eat a few px more than the arithmetic assumes.
-    {"id": "minimal", "hidden": ("author", "fmt", "params", "arch"),   "name_min": 100},
+    {"id": "minimal", "hidden": ("fmt", "params", "arch"),             "name_min": 100},
 )
 
 
@@ -611,6 +609,14 @@ class ModelsPage(QWidget):
         title = QLabel(tr("models.title"))
         title.setObjectName("title")
         header.addWidget(title)
+
+        self.search_box = QLineEdit()
+        self.search_box.setPlaceholderText("搜索模型名称…")
+        self.search_box.setClearButtonEnabled(True)
+        self.search_box.setMaximumWidth(260)
+        self.search_box.textChanged.connect(self._apply_filter)
+        header.addWidget(self.search_box)
+
         header.addStretch()
 
         self.pick_btn = QPushButton(tr("models.pick_paths"))
@@ -766,8 +772,22 @@ class ModelsPage(QWidget):
             card = self._build_card(model, self._loaded_info, mode)
             item = QListWidgetItem()
             item.setSizeHint(card.sizeHint())
+            item.setData(Qt.UserRole, model["name"])
             self.list.addItem(item)
             self.list.setItemWidget(item, card)
+        self._apply_filter()
+
+    def _apply_filter(self):
+        """Hide rows whose name does not contain the search text (case-insensitive)."""
+        needle = self.search_box.text().strip().lower()
+        shown = 0
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            name = (it.data(Qt.UserRole) or "").lower()
+            hit = needle in name
+            it.setHidden(not hit)
+            shown += hit
+        self.status_label.setText(f"匹配 {shown} / {self.list.count()} 个模型")
 
     def _build_card(self, model: dict, loaded_info: dict, mode: dict | None = None) -> QWidget:
         name = model["name"]
@@ -799,7 +819,10 @@ class ModelsPage(QWidget):
         # ---- name (elastic: absorbs slack, elides, never widens the row) --
         name_lbl = _ElidedLabel(name, min_width=mode["name_min"])
         name_lbl.setStyleSheet(f"font-weight: 600; font-size: 13px; color: {c('title')};")
-        lay.addWidget(name_lbl, 1, Qt.AlignVCenter)
+        # Give the name the lion's share of any slack (6:1 against the trailing
+        # gap), so removing the author column actually widens the name instead
+        # of just growing the decorative space before the action cluster.
+        lay.addWidget(name_lbl, 6, Qt.AlignVCenter)
 
         copy_name_btn = QPushButton()
         copy_name_btn.setFixedSize(32, 30)
@@ -833,17 +856,6 @@ class ModelsPage(QWidget):
         q_badge.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         q_badge.setStyleSheet(f"color: {c('accent')}; font-size: 12px; font-weight: 600;")
         lay.addWidget(q_badge, 0, Qt.AlignVCenter)
-
-        # ---- author (optional column) -----------------------------------
-        if "author" not in hidden:
-            author_w = column_width("author", mode)
-            author = _extract_author(model)
-            if model.get("backend") == "ollama":
-                author = "ollama"
-            author_lbl = QLabel(fm.elidedText(author or "-", Qt.ElideRight, author_w - 2) if author else "-")
-            author_lbl.setFixedWidth(author_w)
-            author_lbl.setStyleSheet(f"color: {c('muted')}; font-size: 12px;")
-            lay.addWidget(author_lbl, 0, Qt.AlignVCenter)
 
         # ---- params / arch / format / size (fixed, aligned) --------------
         # In the compact mode there is room to show these two, but not at
@@ -909,6 +921,9 @@ class ModelsPage(QWidget):
         lay.addWidget(badge, 0, Qt.AlignVCenter)
 
         # ---- engine info when loaded (fixed slot, placeholder otherwise) --
+        # The slot is reserved even while idle so the row keeps the same width
+        # before and after a load — that is what lets pick_layout_mode promise a
+        # row never overflows, and it keeps the action cluster aligned.
         eng_slot_w = column_width("engine", mode)
         if is_loaded and name in loaded_info:
             info = loaded_info[name]

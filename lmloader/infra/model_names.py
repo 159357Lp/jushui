@@ -71,6 +71,29 @@ async def resolve_model(spec: str):
     if model:
         return model
 
+    # 4. Client habits: Ollama/OpenAI clients send "qwen3-8b" or
+    #    "qwen3-8b:latest" for a file registered as "qwen3-8b.gguf", and casing
+    #    is not guaranteed. Without this, a perfectly loaded server answers 404
+    #    "model not found" and the caller reports "连不上".
+    probe = spec.strip()
+    if probe.lower().endswith(":latest"):
+        probe = probe[:-len(":latest")]
+    lowered = {probe.lower(), f"{probe}.gguf".lower()}
+
+    all_models = await db.list_models()
+    for m in all_models:
+        if m.name.lower() in lowered or Path(m.path).name.lower() in lowered:
+            return m
+
+    # 5. Unique filename-prefix match on the stem ("Qwen3.8-9B-distill-heretic"
+    #    → "...distill-heretic_nvfp4_q4_k_m.gguf"). Ambiguous prefixes are
+    #    deliberately rejected: guessing between two models is worse than a 404.
+    stem = Path(probe).stem.lower()
+    if stem:
+        matches = [m for m in all_models if Path(m.path).stem.lower().startswith(stem)]
+        if len(matches) == 1:
+            return matches[0]
+
     return None
 
 

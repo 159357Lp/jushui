@@ -86,8 +86,45 @@ class MainWindow(QMainWindow):
         self._conn_timer.timeout.connect(self._check_connection)
         self._conn_timer.start()
 
+    def _apply_preview_to_current(self):
+        """Give the newly visible page the preview QSS.
+
+        A wallpaper preview styles only the page that was visible when the
+        slider moved, so a page switch during preview would otherwise render in
+        the stale palette until the preview commits.
+        """
+        qss = getattr(self, "_preview_qss", None)
+        if not qss:
+            return
+        current = self.stack.currentWidget()
+        if current is not None:
+            current.setStyleSheet(qss)
+
+    def apply_wallpaper_preview(self):
+        """Live preview of the panel-opacity slider.
+
+        `preview_wallpaper` already re-applied the stylesheet to this window only
+        (~29ms instead of ~92ms app-wide). The pages below bake c()/canvas()
+        into per-widget stylesheets, which no stylesheet can reach; they get one
+        cheap re-colour pass here. Nothing is rebuilt — that is what keeps the
+        drag responsive.
+        """
+        for page in (self.chat_page, self.logs_page):
+            fn = getattr(page, "retheme_preview", None)
+            if callable(fn):
+                fn()
+        self._apply_sidebar_style()
+
     def _on_theme_changed(self, theme: str):
         app = QApplication.instance()
+        # Drop any per-page / per-window preview stylesheet first: the app-wide
+        # apply below must be what renders, or the stale preview QSS keeps winning.
+        self.setStyleSheet("")
+        self._preview_qss = None
+        for i in range(self.stack.count()):
+            page = self.stack.widget(i)
+            if page is not None:
+                page.setStyleSheet("")
         if app is not None:
             # `theme` is only a reason to repaint; the palette itself is read back
             # from config so a custom theme carries its 47 tokens instead of the
@@ -398,6 +435,7 @@ class MainWindow(QMainWindow):
         previous_page = self.stack.currentWidget()
 
         self.stack.setCurrentIndex(index)
+        self._apply_preview_to_current()
 
         # Give the page we just left a chance to stop background work (the
         # model page polls the loaded-model set, so a hidden page would keep

@@ -194,6 +194,10 @@ class LogsPage(QWidget):
     def on_leave(self):
         self._timer.stop()
 
+    def retheme_preview(self):
+        """Wallpaper-slider preview: re-colour only, never clear the log tail."""
+        self.log_view.setStyleSheet(self._terminal_style())
+
     def retheme(self):
         """Rebuild server panel + log rows after a theme switch."""
         self.log_view.setStyleSheet(self._terminal_style())
@@ -212,9 +216,10 @@ class LogsPage(QWidget):
         since = self._last_id
 
         def fetch():
+            running = self.api.health()
             loaded = self.api.get_loaded_models()
             events = self.api.get_events(since_id=since, level=level)
-            return loaded, events
+            return running, loaded, events
 
         def on_result(result):
             self._refreshing = False
@@ -223,18 +228,21 @@ class LogsPage(QWidget):
                 self._last_id = 0
                 QTimer.singleShot(0, self._refresh_server)
                 return
-            loaded, events = result
-            signature = tuple(
-                (
-                    item.get("model", {}).get("name"),
-                    item.get("port"),
-                    item.get("pid"),
-                    item.get("engine_slot"),
-                )
-                for item in loaded
+            running, loaded, events = result
+            signature = (
+                running,
+                tuple(
+                    (
+                        item.get("model", {}).get("name"),
+                        item.get("port"),
+                        item.get("pid"),
+                        item.get("engine_slot"),
+                    )
+                    for item in loaded
+                ),
             )
             if signature != self._loaded_signature:
-                self._render_server(loaded)
+                self._render_server(loaded, running)
                 self._loaded_signature = signature
 
             evs = events.get("events", [])
@@ -257,7 +265,7 @@ class LogsPage(QWidget):
 
         self._refresh_thread = run_in_thread(fetch, on_result, on_error)
 
-    def _render_server(self, loaded: list[dict]):
+    def _render_server(self, loaded: list[dict], running: bool = True):
         # clear previous rows
         while self.loaded_box.count():
             item = self.loaded_box.takeAt(0)
@@ -271,6 +279,24 @@ class LogsPage(QWidget):
                 w.deleteLater()
 
         if not loaded:
+            if running:
+                # 服务在跑、只是没模型驻留——这是"就绪待命"，不是故障。
+                # 客户端此时已经能调 /v1，模型会在首个请求里按需加载。
+                self.status_dot.setStyleSheet(f"color: {c('green')}; font-size: 16px;")
+                self.status_label.setText(tr("logs.server_ready"))
+                self.status_label.setStyleSheet(
+                    f"font-size: 14px; font-weight: 600; color: {c('green')};"
+                )
+                hint = QLabel(tr("logs.server_ready_hint"))
+                hint.setWordWrap(True)
+                hint.setStyleSheet(f"color: {c('muted')}; font-size: 12px;")
+                self.loaded_box.addWidget(hint)
+
+                # 端点不依赖已加载模型：地址与路径现在就有效，模型是懒加载的。
+                self.ep_box.addWidget(self._build_base_url_row())
+                self.ep_box.addWidget(self._build_generic_endpoint_row())
+                return
+
             self.status_dot.setStyleSheet(f"color: {c('dim')}; font-size: 16px;")
             self.status_label.setText(tr("logs.server_stopped"))
             self.status_label.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {c('muted')};")
@@ -493,6 +519,43 @@ class LogsPage(QWidget):
             f'<span style="font-size:11px;font-weight:500;color:{_source_color("timing")};">'
             f"⚡ {sub}</span>"
         )
+
+    def _build_generic_endpoint_row(self) -> QFrame:
+        """Endpoint list for the "server up, no model resident" state.
+
+        These URLs do not depend on a loaded model — the first call loads it.
+        Showing them here is the whole point: a client can be configured before
+        anything is warm, exactly like Ollama.
+        """
+        base = self.api.base_url
+        row = QFrame()
+        row.setCursor(Qt.PointingHandCursor)
+        row.setToolTip(tr("logs.click_to_copy"))
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(10, 2, 10, 2)
+        lay.setSpacing(10)
+
+        for method, path in _CHAT_ENDPOINTS:
+            m = QLabel(method)
+            m.setFixedWidth(44)
+            m.setStyleSheet(
+                f"color: {c('accent')}; font-weight: 700; font-size: 11px;"
+                "font-family: Consolas, monospace;"
+            )
+            lay.addWidget(m, 0, Qt.AlignVCenter)
+            url = QLabel(f"{base}{path}")
+            url.setStyleSheet(
+                f"color: {c('muted')}; font-size: 11px; font-family: Consolas, monospace;"
+            )
+            lay.addWidget(url, 1, Qt.AlignVCenter)
+
+        copy = QPushButton(tr("logs.copy"))
+        copy.setFixedWidth(52)
+        full = f"{base}/v1/chat/completions"
+        copy.clicked.connect(lambda checked=False, b=full: self._copy_feedback(copy, b))
+        lay.addWidget(copy, 0, Qt.AlignVCenter)
+        row.mousePressEvent = lambda _ev=None: self._copy_feedback(copy, full)
+        return row
 
     def _build_endpoint_row(self, item: dict) -> QFrame:
         # Same reason as the call URL above: these are addresses to paste into a

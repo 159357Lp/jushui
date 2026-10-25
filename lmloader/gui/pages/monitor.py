@@ -148,7 +148,14 @@ class MonitorPage(QWidget):
         legend_label.setAlignment(Qt.AlignCenter)
         legend_label.setWordWrap(True)
         legend_label.setTextFormat(Qt.TextFormat.RichText)
-        legend_label.hide()
+        # Reserve the legend line in EVERY card, even when it has no breakdown
+        # to show. Hiding it collapsed the slot only in the plain cards (CPU /
+        # swap / GPU), so a row ended up with 3 content rows in some cards and
+        # 4 in others. QVBoxLayout then split the card's extra height across a
+        # different number of items per card, pushing each progress bar to a
+        # different y ("高的高低的低"). An always-present, minimum-height slot
+        # locks the vertical rhythm so bars and labels line up across the row.
+        legend_label.setMinimumHeight(20)
         inner.addWidget(legend_label)
 
         detail_label = QLabel("")
@@ -158,6 +165,13 @@ class MonitorPage(QWidget):
         # column's size hint and that column ends up wider than the other two.
         detail_label.setWordWrap(True)
         inner.addWidget(detail_label)
+
+        # The grid stretches every card to its row's height. Without a trailing
+        # stretch that surplus is shared among the labels themselves, so the bar
+        # drifts down by a different amount in each card. A bottom stretch sends
+        # all surplus to the bottom, keeping value/bar/legend/detail anchored to
+        # the same offsets everywhere.
+        inner.addStretch()
 
         return {
             "group": group, "value": value_label, "bar": bar,
@@ -174,8 +188,7 @@ class MonitorPage(QWidget):
         shown = [(v, col, label) for v, col, label in parts if v and v > 0.05]
         card["bar"].set_parts([(v, col) for v, col, _ in shown], capacity)
         if not shown:
-            card["legend"].clear()
-            card["legend"].hide()
+            card["legend"].setText("")
             return
         chips = "  ".join(
             f'<span style="color:{col};">■</span> {label} {_fmt_mib(v)}'
@@ -186,8 +199,7 @@ class MonitorPage(QWidget):
 
     def _clear_breakdown(self, card: dict, _reason: str = ""):
         card["bar"].set_parts([], 0)
-        card["legend"].clear()
-        card["legend"].hide()
+        card["legend"].setText("")
 
     @staticmethod
     def _class_parts(pool: dict) -> list[tuple[float, str, str]]:
@@ -234,9 +246,8 @@ class MonitorPage(QWidget):
         if disk:
             legend.setText(tr("monitor.disk_io").format(
                 r=disk.get("read_mb_s", 0), w=disk.get("write_mb_s", 0)))
-            legend.show()
         else:
-            legend.hide()
+            legend.setText("")
         used_gb = disk.get("used", 0) / (1024 ** 3)
         total_gb = disk.get("total", 0) / (1024 ** 3)
         drive = disk.get("drive") or ""
@@ -367,7 +378,7 @@ class MonitorPage(QWidget):
 
             self.disk_bar["value"].setText("N/A")
             self._set_percent(self.disk_bar, 0)
-            self.disk_bar["legend"].hide()
+            self.disk_bar["legend"].setText("")
             self.disk_bar["detail"].setText(tr("monitor.server_offline"))
 
         if engine:

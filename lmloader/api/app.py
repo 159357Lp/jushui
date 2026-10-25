@@ -20,7 +20,7 @@ from lmloader.api.security import (
 from lmloader.config import settings
 from lmloader.infra.database import db
 from lmloader.infra.events import event_log
-from lmloader.api.routes import models, engine, chat, ollama, monitor, events, config_routes
+from lmloader.api.routes import models, engine, chat, ollama, monitor, events, config_routes, arbiter
 
 
 # Endpoints worth showing in Developer Logs — the externally consumable model
@@ -74,8 +74,12 @@ async def lifespan(app: FastAPI):
     # idle-unload watchdog (both no-ops when nothing applies).
     await lifecycle.start_watchdog()
     _install_hard_exit_cleanup(lifecycle)
+    # ComfyUI ↔ LLM 显存仲裁：ComfyUI 队列一忙就卸载空闲模型，任务结束再拉起。
+    from lmloader.engine.vram_arbiter import arbiter
+    await arbiter.start()
     _emit_startup_banner()
     yield
+    await arbiter.stop()
     await lifecycle.unload_all()
 
 
@@ -270,6 +274,7 @@ app.include_router(chat.router, prefix="/v1", tags=["chat"])
 app.include_router(ollama.router, tags=["ollama"])
 app.include_router(monitor.router, prefix="/api", tags=["monitor"])
 app.include_router(events.router, prefix="/api", tags=["events"])
+app.include_router(arbiter.router, prefix="/api", tags=["arbiter"])
 
 static_dir = Path(__file__).parent.parent / "static"
 if static_dir.exists():
