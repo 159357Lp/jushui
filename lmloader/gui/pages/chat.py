@@ -190,8 +190,8 @@ class ChatPage(QWidget):
         # Loaded models whose engine is a Decision 3.0 package: they answer
         # /v1/systemone questions, not chat completions.
         self._decision_models: set[str] = set()
-        # Model dropdown state: name -> loaded, plus guards so repopulating or
-        # restoring a conversation never retriggers an auto-load.
+        # Model dropdown state: name -> loaded, plus guards so programmatic
+        # repopulation never retriggers an auto-load.
         self._model_loaded_map: dict[str, bool] = {}
         self._programmatic_change = False
         self._model_switching = False
@@ -1478,13 +1478,6 @@ class ChatPage(QWidget):
             self.chat_messages_layout.addStretch(1)
             return
         conv = self.conversations[self.current_conv_id]
-        # Restoring the conversation's model must not fire the auto-load handler.
-        self._programmatic_change = True
-        try:
-            model_index = self.model_combo.findData(conv.get("model_name", ""))
-            self.model_combo.setCurrentIndex(max(0, model_index))
-        finally:
-            self._programmatic_change = False
         last_idx = len(conv["messages"]) - 1
         for msg_idx, msg in enumerate(conv["messages"]):
             role = msg["role"]
@@ -1500,7 +1493,7 @@ class ChatPage(QWidget):
                     bool(reasoning) and self._is_streaming and msg_idx == last_idx
                 )
                 self._append_assistant_message(
-                    conv.get("model_name") or tr("chat.assistant"),
+                    msg.get("_model") or conv.get("model_name") or tr("chat.assistant"),
                     shown, reasoning, msg_idx, is_open,
                     footer=msg.get("_stats", ""),
                 )
@@ -1923,8 +1916,20 @@ class ChatPage(QWidget):
             if not ordered:
                 self.model_combo.addItem(tr("chat.no_models_available"), "")
 
-            if prev:
-                self.model_combo.setCurrentIndex(max(0, self.model_combo.findData(prev)))
+            # Prefer the user's pick while it is still resident; otherwise follow
+            # whatever is actually loaded. A refresh that lands mid-load must not
+            # steal the model the user just chose, so keep prev while switching.
+            if self._model_switching and prev:
+                target = prev
+            elif prev in loaded_by_name:
+                target = prev
+            elif loaded_by_name:
+                target = next(iter(loaded_by_name))
+            else:
+                target = prev
+            index = self.model_combo.findData(target) if target else -1
+            if index >= 0:
+                self.model_combo.setCurrentIndex(index)
         finally:
             self._programmatic_change = False
 
@@ -2098,7 +2103,7 @@ class ChatPage(QWidget):
         self._stream_generation += 1
         self._stats_final_pending = False
 
-        conv["messages"].append({"role": "assistant", "content": ""})
+        conv["messages"].append({"role": "assistant", "content": "", "_model": model_name})
         self._stream_render_timer.start()
         self._stats_timer.start()
         self._render_messages()
