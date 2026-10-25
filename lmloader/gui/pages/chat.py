@@ -204,6 +204,14 @@ class ChatPage(QWidget):
         # (widget, qss-or-callable) for every inline style that must follow the
         # palette; retheme() re-applies them. See _bind_style.
         self._style_bindings: list[tuple] = []
+        # A rebuild detaches every row before the new layout exists, so the
+        # scroll range briefly collapses to 0..0; stay pinned to the bottom
+        # until rangeChanged has been quiet for a beat (see _scroll_to_bottom).
+        self._pin_to_bottom = False
+        self._bottom_pin_timer = QTimer(self)
+        self._bottom_pin_timer.setSingleShot(True)
+        self._bottom_pin_timer.setInterval(250)
+        self._bottom_pin_timer.timeout.connect(self._release_bottom_pin)
         self._init_ui()
         self._stream_render_timer = QTimer(self)
         self._stream_render_timer.setInterval(100)
@@ -425,6 +433,9 @@ class ChatPage(QWidget):
         self.chat_messages_layout.setContentsMargins(0, 12, 0, 16)
         self.chat_messages_layout.setSpacing(14)
         self.chat_scroll.setWidget(self.chat_messages)
+        self.chat_scroll.verticalScrollBar().rangeChanged.connect(
+            self._on_chat_range_changed
+        )
         layout.addWidget(self.chat_scroll, 1)
 
         composer = QWidget()
@@ -1495,12 +1506,39 @@ class ChatPage(QWidget):
                 )
         self._rendered_conv = conv
         self.chat_messages_layout.addStretch(1)
-        QTimer.singleShot(
-            0,
-            lambda: scrollbar.setValue(
-                scroll_position if preserve_scroll else scrollbar.maximum()
-            ),
-        )
+        # Settle the child geometry here, as the stream-update path does: the
+        # scroll range (and therefore the bottom pin below) must not depend on
+        # the scroll area getting a later LayoutRequest.
+        self.chat_messages.adjustSize()
+        if preserve_scroll:
+            self._pin_to_bottom = False
+            self._bottom_pin_timer.stop()
+            QTimer.singleShot(0, lambda: scrollbar.setValue(scroll_position))
+        else:
+            self._scroll_to_bottom()
+
+    def _scroll_to_bottom(self):
+        """Pin to the bottom until the rebuilt layout stops changing.
+
+        Clearing the rows before building the new ones collapses the scroll
+        range to 0..0 for a moment. Reading ``maximum()`` once can land in
+        that gap and leave the view at the very top — which is what stuck
+        after a finished stream, because the 100 ms repaint timer that used
+        to correct it stops at that point.
+        """
+        self._pin_to_bottom = True
+        self._bottom_pin_timer.start()
+        bar = self.chat_scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+
+    def _on_chat_range_changed(self, _minimum: int, maximum: int):
+        if not self._pin_to_bottom:
+            return
+        self._bottom_pin_timer.start()
+        self.chat_scroll.verticalScrollBar().setValue(maximum)
+
+    def _release_bottom_pin(self):
+        self._pin_to_bottom = False
 
     def _clear_message_widgets(self):
         self._message_rows.clear()
@@ -1560,8 +1598,7 @@ class ChatPage(QWidget):
             stats.setVisible(bool(value))
         row.adjustSize()
         self.chat_messages.adjustSize()
-        scrollbar = self.chat_scroll.verticalScrollBar()
-        QTimer.singleShot(0, lambda: scrollbar.setValue(scrollbar.maximum()))
+        self._scroll_to_bottom()
 
     def _bubble_width(self) -> int:
         # 0.72 keeps long assistant answers inside a comfortable reading
