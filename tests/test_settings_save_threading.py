@@ -41,6 +41,8 @@ def qapp():
 
 
 def _page(api, tmp_path, monkeypatch):
+    from importlib import import_module
+
     from lmloader.gui.pages import settings as settings_mod
 
     monkeypatch.chdir(tmp_path)
@@ -55,7 +57,12 @@ def _page(api, tmp_path, monkeypatch):
         def critical(*_args, **_kwargs):
             return None
 
-    monkeypatch.setattr(settings_mod, "QMessageBox", _Box)
+    # Patch the module that actually holds the caller. _save_settings now lives in
+    # settings_config (the page is split into mixins); patching the façade would
+    # silently miss it and the real modal dialog would hang the test.
+    holder = import_module(settings_mod.SettingsPage._save_settings.__module__)
+    assert hasattr(holder, "QMessageBox"), "no QMessageBox to intercept in " + holder.__name__
+    monkeypatch.setattr(holder, "QMessageBox", _Box)
     return settings_mod.SettingsPage(api)
 
 
