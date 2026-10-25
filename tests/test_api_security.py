@@ -9,6 +9,7 @@ Covers three independent pieces:
 """
 
 import pytest
+from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 
 from lmloader.api.security import (
@@ -24,14 +25,17 @@ TOKEN = "test-token-abcdef123456"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def app_client():
-    """One TestClient for the whole session.
+    """One TestClient for this module.
 
-    The app's lifespan starts the database and runs engine discovery, which
-    costs ~10s. Per-test clients made the file take minutes, so the client is
-    session-scoped and the auth state is toggled per test instead (the token
-    provider reads settings on every request).
+    The app's lifespan starts the database, the watchdog and the VRAM arbiter,
+    which costs ~10s. Per-test clients made the file take minutes, so the
+    client is module-scoped and the auth state is toggled per test instead
+    (the token provider reads settings on every request). It must not outlive
+    the module: the arbiter and watchdog are process globals bound to this
+    client's event loop, and a later TestClient in another loop would try to
+    stop a task from this one.
     """
     import lmloader.config as config
     from lmloader.api.app import app
@@ -217,8 +221,14 @@ def isolated_config():
         os.remove(backup)
 
 
-def test_custom_engine_accepts_a_real_bundled_binary(client, isolated_config):
+def test_custom_engine_accepts_a_real_bundled_binary(client, isolated_config, monkeypatch):
+    import lmloader.api.routes.engine as engine_routes
     from lmloader.infra.engine_store import engine_dir
+
+    # Registration goes through ConfigGuardian; without a GUI there is nobody
+    # to approve it, so the test would sit for the 5-minute timeout and fail.
+    monkeypatch.setattr(engine_routes.config_guardian, "wait_for_approval",
+                        AsyncMock(return_value=True))
 
     binary = engine_dir().resolve() / "llama-server.exe"
     if not binary.is_file():

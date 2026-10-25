@@ -262,7 +262,7 @@ def test_non_stream_payload_includes_max_tokens(monkeypatch):
         captured.update(json or {})
         return _Resp()
 
-    monkeypatch.setattr(ac.httpx, "post", fake_post)
+    monkeypatch.setattr(ac, "http_post", fake_post)
     api = ac.LMLoaderAPI()
     assert api.chat_stream("m", [{"role": "user", "content": "hi"}], 0.7,
                             True, 8192) == "ok"
