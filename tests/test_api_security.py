@@ -58,10 +58,18 @@ def client(app_client):
 
 @pytest.fixture
 def isolated_config():
-    """Restore config.yaml after a test that legitimately writes to it."""
+    """Restore config.yaml after a test that legitimately writes to it.
+
+    ``config.yaml`` is gitignored — a checkout of committed code alone has none
+    to protect, so skip instead of erroring in fixture setup, the same way the
+    bundled-binary check below skips when this machine has no engine directory.
+    """
     import os
     import shutil
+    from pathlib import Path
 
+    if not Path("config.yaml").is_file():
+        pytest.skip("no config.yaml in this checkout; nothing to isolate")
     backup = "config.yaml.security_test_backup"
     shutil.copy("config.yaml", backup)
     try:
@@ -204,21 +212,6 @@ def test_custom_engine_rejects_a_missing_file_inside_an_allowed_root(client):
                                  "binary_path": str(engine_dir() / "not-here.exe")})
     assert response.status_code == 400
     assert "不存在" in response.json().get("detail", "")
-
-
-@pytest.fixture
-def isolated_config():
-    """Restore config.yaml after a test that legitimately writes to it."""
-    import os
-    import shutil
-
-    backup = "config.yaml.security_test_backup"
-    shutil.copy("config.yaml", backup)
-    try:
-        yield
-    finally:
-        shutil.copy(backup, "config.yaml")
-        os.remove(backup)
 
 
 def test_custom_engine_accepts_a_real_bundled_binary(client, isolated_config, monkeypatch):

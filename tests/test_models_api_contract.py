@@ -6,6 +6,9 @@ detail ("loc": ["query", "model_name"]) points at the real cause only if you
 read it carefully. A probe that fails to clean up after itself then leaves an
 engine running — the exact failure the user reported twice.
 
+The probe itself is local-only (``.gitignore`` excludes ``probe_*.py``), so the
+call-style judgment below is pinned on ``LMLoaderAPI``, the caller that ships.
+
 These tests read the real route signatures rather than calling the app, so they
 stay fast and need no server.
 """
@@ -73,18 +76,45 @@ def test_the_two_endpoints_disagree_on_placement():
     assert unload_node.args.args[0].arg == "model_name"
     assert load_node.args.args[0].arg != unload_node.args.args[0].arg, (
         "if both now take the same argument, one of the two call styles in "
-        "probe_models_poll_live.py must be updated"
+        "LMLoaderAPI.load_model / unload_model must be updated"
     )
 
 
-def test_probe_uses_the_right_style_for_each_call():
-    """Lock the probe itself: load->body, unload->query."""
-    probe = pathlib.Path(__file__).resolve().parent.parent / "probe_models_poll_live.py"
-    text = probe.read_text(encoding="utf-8")
-    assert '/api/models/load", {"model_name"' in text, "load must send a JSON body"
-    assert "/api/models/unload?model_name=" in text, (
+def test_the_gui_client_uses_the_right_style_for_each_call(monkeypatch):
+    """Lock the shipped caller: load->body, unload->query.
+
+    This judgment used to read ``probe_models_poll_live.py``, which lives only
+    on the machine that wrote it — ``.gitignore`` excludes every ``probe_*.py``,
+    so a clean checkout failed on a file that is missing by design. The GUI
+    client is the one caller in the repo, so the trap is pinned there now.
+    """
+    import lmloader.gui.api_client as api_client
+
+    sent: dict[str, dict] = {}
+
+    class _Resp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {"ok": True}
+
+    def record(url, **kwargs):
+        sent[url.rsplit("/", 1)[-1]] = kwargs
+        return _Resp()
+
+    monkeypatch.setattr(api_client, "http_post", record)
+    api = api_client.LMLoaderAPI("http://127.0.0.1:8900")
+    api.load_model("qwen35-9b.gguf")
+    api.unload_model("qwen35-9b.gguf")
+
+    assert set(sent) == {"load", "unload"}, f"both calls must reach the wire, got {sorted(sent)}"
+    assert sent["load"].get("json", {}).get("model_name") == "qwen35-9b.gguf", (
+        "load must send a JSON body"
+    )
+    assert sent["unload"].get("params") == {"model_name": "qwen35-9b.gguf"}, (
         "unload must pass model_name in the query string"
     )
-    assert '/api/models/unload", {"model_name"' not in text, (
+    assert "json" not in sent["unload"], (
         "unload with a JSON body returns 422 and leaves the engine running"
     )
