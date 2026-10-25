@@ -338,7 +338,16 @@ def test_record_carries_context_under_env(anydb):
 
 
 def _lifecycle_src():
-    return Path(lc_mod.__file__).read_text(encoding="utf-8")
+    """lifecycle 拆成 façade + instance + proc_launch，正文判据要读全三份。
+
+    只读 engine/lifecycle.py 的话，搬进 lifecycle_instance.py 的 stderr 读取
+    段会整块消失，这两条采集接线的判据就再也咬不到任何东西。
+    """
+    engine = Path(lc_mod.__file__).parent
+    return "\n\n".join(
+        (engine / name).read_text(encoding="utf-8")
+        for name in ("lifecycle.py", "lifecycle_instance.py", "proc_launch.py")
+    )
 
 
 def test_stderr_writer_persists_the_record_and_survives_a_db_failure():

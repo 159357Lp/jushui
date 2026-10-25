@@ -1,8 +1,9 @@
-"""共存规划的反向对照台：逐条把 offload_planner 的判据改坏，逼测试报红。
+"""共存规划的反向对照台：逐条把被测模块的判据改坏，逼测试报红。
 
 判据写在 tests/test_coexistence_planner.py 里，本脚本只回答一个问题：
-那些断言是真在把关，还是只会变绿。做法是把被测模块的源码按 MUTATIONS
-逐条改写、导入成另一个模块、再把测试模块里绑定的函数名换过去跑。
+那些断言是真在把关，还是只会变绿。做法是把被测模块（SRC，拆包后是
+engine/planner/coexistence.py）的源码按 MUTATIONS 逐条改写、导入成另一个
+模块、再把测试模块里绑定的函数名换过去跑。
 任何一条变异没有把对应断言打红，就说明那条判据形同虚设 —— 脚本会
 非零退出并把没抓到的那条列出来。
 
@@ -21,7 +22,7 @@ import types
 os.environ.setdefault("LMLOADER_LOG_DIR",
                       str(pathlib.Path(tempfile.gettempdir()) / "coexbreak-logs"))
 
-SRC = pathlib.Path("lmloader/engine/offload_planner.py")
+SRC = pathlib.Path("lmloader/engine/planner/coexistence.py")
 SUITE = [
     "test_incumbent_yields_so_both_fit_under_the_ceiling",
     "test_context_allowance_is_priced_once_per_process",
@@ -113,20 +114,22 @@ MUTATIONS = {
 
 
 def load_mutated(name: str, old: str, new: str) -> types.ModuleType:
-    """把改过源码的 offload_planner 导成一个独立模块，跑完即弃。"""
+    """把改过源码的被测模块导成一个独立模块，跑完即弃。"""
     import importlib
 
     text = SRC.read_text(encoding="utf-8")
     if text.count(old) != 1:
-        raise SystemExit(f"RED: 变异点「{name}」在源码里不是唯一一处（{text.count(old)}）")
+        raise SystemExit(f"RED: 变异点「{name}」在 {SRC} 里不是唯一一处（{text.count(old)}）")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="coexbreak"))
     pkg = tmp / "lmloader" / "engine"
     pkg.mkdir(parents=True)
     (tmp / "lmloader" / "__init__.py").write_text("", encoding="utf-8")
     (pkg / "__init__.py").write_text("", encoding="utf-8")
-    (pkg / "offload_planner.py").write_text(text.replace(old, new, 1), encoding="utf-8")
+    # 文件名跟着 SRC 走：拆包后被测模块换了名，判据锚的是正文不是文件名。
+    mutated = pkg / SRC.name
+    mutated.write_text(text.replace(old, new, 1), encoding="utf-8")
     spec = importlib.util.spec_from_file_location(
-        f"coexbreak_{abs(hash(name + old))}", pkg / "offload_planner.py")
+        f"coexbreak_{abs(hash(name + old))}", mutated)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module   # @dataclass 要靠这层注册才解析到 __module__
     spec.loader.exec_module(module)

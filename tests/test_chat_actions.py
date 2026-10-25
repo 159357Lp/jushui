@@ -107,10 +107,19 @@ def test_the_200kb_ceiling_is_gone():
     assert "attach_too_large" not in src
 
 
+def _page_source() -> str:
+    """ChatPage 的方法按职责搬进了 pages/chat_*.py，正文要按 MRO 拼起来读。"""
+    parts = [inspect.getsource(ChatPage)]
+    parts += [
+        inspect.getsource(cls) for cls in ChatPage.__mro__[1:]
+        if getattr(cls, "__module__", "").startswith("lmloader.gui.pages")
+    ]
+    return "".join(parts)
+
+
 def test_text_cap_is_measured_in_characters_not_bytes():
     """UTF-8 CJK costs 3 bytes/char; a byte cap would cut Chinese to 1/3."""
-    src = inspect.getsource(ChatPage)
-    assert "TEXT_PREVIEW_LIMIT = 400_000" in src
+    assert "TEXT_PREVIEW_LIMIT = 400_000" in _page_source()
 
 
 def test_a_file_over_the_old_200kb_limit_is_accepted(page):

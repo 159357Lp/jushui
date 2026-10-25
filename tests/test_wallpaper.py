@@ -7,8 +7,9 @@
   整窗颜色会串成另一种色；
 * 滑块洗的是卡片（bg/surface/surface_hover/bubble_user/chip_bg），文字、边框、
   强调色必须保持实色，否则正文跟着画一起虚掉；
-* 容器（正文区、历史栏、输入区外壳）走 styles.canvas()：铺了画就全透，
-  这样没对话时看到的就是画本身，气泡照样把它挡住；
+* 容器（正文区、历史栏、输入区外壳）走 styles.canvas()，并跟随面板不透明度：
+  100% 时是实底（面板真的不透明），越低越透；不再"只要有画就永远全透"——
+  那会让聊天页的滑杆看起来没反应；
 * QPalette 拿不到 alpha（``QColor`` 不认 ``rgba()``），弹窗那一层继续用实色；
 * 滑块的百分比要能落盘、能重启恢复，且绝不把 tokens 写丢。
 
@@ -110,22 +111,44 @@ def test_panel_alpha_only_softens_the_cards():
     assert paint["fg"] == tokens["fg"]
 
 
-def test_canvas_goes_see_through_only_while_a_picture_is_painted(palette_restored, qapp):
+def test_canvas_follows_the_panel_slider(palette_restored, qapp):
     """容器问 canvas()，卡片问 c()：没铺画时两者必须完全一样。"""
     styles.set_wallpaper(None)
     assert styles.canvas("bg") == styles.c("bg")
     assert styles.canvas("surface") == styles.c("surface")
+
+    # 100% 面板 = 实底：面板不透明度说到底就是这个意思。
     styles.set_wallpaper({"enabled": True, "source": "x.png",
                           "strength": 0.55, "panel_alpha": 1.0})
-    assert styles.canvas("bg") == "transparent", "铺了画容器还不透，正文区就是一片纯色"
-    assert styles.canvas("surface") == "transparent"
+    assert styles.canvas("bg") == styles.c("bg")
+    assert styles.canvas("bg") != "transparent"
+
+    # 滑到 70%：容器必须跟着透，否则聊天页拖滑杆看不到任何变化。
+    styles.set_wallpaper({"enabled": True, "source": "x.png",
+                          "strength": 0.55, "panel_alpha": 0.7})
+    assert styles.canvas("bg").startswith("rgba("), "容器没跟随面板透明度"
+    assert styles.canvas("bg").endswith(", 0.7)")
     assert styles.c("bg") != "transparent", "卡片不能跟着一起透"
     styles.set_wallpaper(None)
 
 
+def _chat_sources() -> str:
+    """聊天页拆成了 pages/chat*.py，静态守卫盯的是整页而不只是 façade。
+
+    只读 chat.py 的话，搬到 chat_messages.py / chat_composer.py 的墨色写法
+    会被看成"不在文件里"，这两条正向判据就会悄悄失去咬合点。
+    """
+    pages = Path(styles.__file__).with_name("pages")
+    return "\n\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted(pages.glob("chat*.py"))
+        if path.name != "__init__.py"
+    )
+
+
 def test_chat_containers_ask_canvas_not_c():
     """静态守卫：聊天页那三个容器一旦改回 c()，背景层就又看不见了。"""
-    src = Path(styles.__file__).with_name("pages").joinpath("chat.py").read_text(encoding="utf-8")
+    src = _chat_sources()
     for needle in ("QWidget#chatSidebar {{ background-color: {canvas('surface')}",
                    "QScrollArea#chatDisplay {{ background-color: {canvas('bg')}",
                    "chatMessages {{ background-color: {canvas('bg')}",
@@ -205,8 +228,8 @@ def test_apply_theme_publishes_the_backdrop_and_zero_strength_is_the_palette(pal
 
 def test_chat_text_on_the_picture_asks_for_region_ink():
     """静态守卫：聊天页落在画上的字一旦改回 c()，深浅两套画就又糊成一片。"""
-    src = Path(styles.__file__).with_name("pages").joinpath("chat.py").read_text(encoding="utf-8")
-    for needle in ("color: {card_ink(bg, 'fg')}",          # 气泡正文跟着卡片虚实走
+    src = _chat_sources()
+    for needle in ("color: {card_ink(resolve(bg), 'fg')}",   # 气泡正文跟着卡片虚实走
                    "color: {canvas_ink('muted')}; font-size: 11px; font-weight: 600;",  # 发送者
                    "padding: 7px; color: {canvas_ink('fg')}",   # 输入框
                    "def _section_label_qss(on: str)",      # 共享样式必须显式说清压在什么上面
@@ -348,6 +371,70 @@ def test_host_paints_the_picture_between_bg_and_art(picture, palette_restored):
     off = host.grab().toImage().pixelColor(6, 6)
     assert (off.red(), off.green(), off.blue()) == (255, 230, 230), \
         "浓度 0 还画得出东西，说明这条判据抓不到'没关干净'"
+
+
+def test_resize_rescales_without_redecoding_the_source(picture, qapp, monkeypatch):
+    """窗口一换尺寸就得按新尺寸重画，但整段拖拽只准解码一次原图。
+
+    探针实测（4K 源图，离线平台）：每帧重新 ``QImage(source)`` 是 51ms/帧
+    （≈20fps，拖起来像图没跟上），缓存解码后 3.8ms/帧。所以这条判据同时钉住
+    "跟着变"和"别每帧解码"——只钉前者会退回到 20fps，只钉后者会漏掉干脆不重绘。
+    """
+    from PySide6.QtWidgets import QApplication
+
+    from lmloader.gui import wallpaper
+
+    app = QApplication.instance() or QApplication([])
+    styles.apply_theme(app, "light", {"bg": "#FFE6E6", "surface": "#F0D8D8"},
+                       {"enabled": True, "source": str(picture), "strength": 0.55,
+                        "panel_alpha": 1.0})
+    wallpaper.clear_cache()
+
+    decodes: list[str] = []
+    real_image = wallpaper.QImage
+
+    def counting_image(*args, **kwargs):
+        if args and isinstance(args[0], str):
+            decodes.append(args[0])
+        return real_image(*args, **kwargs)
+
+    requested: list[tuple[int, int]] = []
+    real_cover = wallpaper.cover_pixmap
+
+    def spy(source, size, dpr=1.0):
+        requested.append((size.width(), size.height()))
+        return real_cover(source, size, dpr)
+
+    monkeypatch.setattr(wallpaper, "QImage", counting_image)
+    monkeypatch.setattr(wallpaper, "cover_pixmap", spy)
+
+    host = wallpaper.WallpaperHost()
+    host.show()
+    for size in ((120, 80), (200, 130), (260, 170)):
+        host.resize(*size)
+        host.grab()
+
+    assert {(120, 80), (200, 130), (260, 170)} <= set(requested), \
+        f"宿主换了尺寸，背景层没按新尺寸重画：{requested}"
+    assert requested[-1] == (260, 170), f"最后一帧还停在旧尺寸：{requested[-1]}"
+    assert len(decodes) == 1, f"每帧都在重新解码原图，resize 会掉帧：解码 {len(decodes)} 次"
+
+
+def test_source_image_follows_the_file_on_disk(picture):
+    """换图（同名覆盖）要重新解码，否则界面上永远停在上一次的风景。"""
+    from PIL import Image
+
+    from lmloader.gui import wallpaper
+
+    wallpaper.clear_cache()
+    first = wallpaper.source_image(str(picture))
+    assert not first.isNull()
+    assert wallpaper.source_image(str(picture)).cacheKey() == first.cacheKey(), \
+        "同一张图重复解码，拖窗口会卡"
+
+    Image.new("RGB", (60, 40), (10, 20, 30)).save(picture)
+    changed = wallpaper.source_image(str(picture))
+    assert changed.cacheKey() != first.cacheKey(), "图换了内容还在用旧的解码结果"
 
 
 # ------------------------------------------------------------------ 滑块接线

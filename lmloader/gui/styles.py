@@ -16,122 +16,19 @@ Design tokens follow the "LM Loader UI 重设计" spec:
 
 from string import Template
 
-# ---------------------------------------------------------------- palettes
+from lmloader.gui.theme.palettes import (
+    CANVAS_ROLES,
+    FORMS_PANEL_FLOOR,
+    INK_FLOORS,
+    PALETTES as _PALETTES,
+    SOFT_TEXT_FLOOR,
+    TEXT_CONTRAST_FLOOR,
+    WALLPAPER_ROLES,
+    WALLPAPER_SCRIM,
+)
+from lmloader.gui.theme.qss_dark import DARK_QSS as _DARK_QSS
+from lmloader.gui.theme.qss_light import LIGHT_QSS as _LIGHT_QSS
 
-_PALETTES = {
-    "dark": {
-        "bg": "#0d1117",            # window / input background
-        "surface": "#161b22",       # cards, groups, sidebar
-        # Never washed by the wallpaper slider below — forms pages (settings/
-        # logs) force these so the picture never bleeds through dense form fields.
-        "surface_solid": "#161b22",
-        "bg_solid": "#0d1117",
-        "surface_hover": "#1c2129",
-        "btn": "#21262d",
-        "btn_hover": "#30363d",
-        "border": "#30363d",
-        "dim": "#484f58",           # disabled / placeholder
-        "muted": "#8b949e",         # secondary text
-        "fg": "#c9d1d9",
-        "title": "#f0f6fc",
-        "accent": "#58a6ff",
-        # Tints are pre-composited onto `bg`, never "#RRGGBBAA": QColor reads an
-        # 8-digit colour as #AARRGGBB, so "#1f6feb22" silently paints a 12%-alpha
-        # *green* (#6FEB22). Anything translucent has to be mixed at authoring time.
-        "accent_soft": "#0F1E33",         # bg + 13% #1f6feb
-        "accent_surface": "#17283b",
-        "accent_hover": "#112441",        # bg + 20% #1f6feb
-        "accent_border": "#13305E",       # bg + 33% #1f6feb
-        "green": "#3fb950",
-        "green_bg": "#14271F",            # bg + 13% #3fb950
-        "green_btn": "#238636",
-        "green_btn_hover": "#2ea043",
-        "red": "#f85149",
-        "red_btn": "#da3633",
-        "red_btn_hover": "#f85149",
-        "red_bg": "#28161B",              # bg + 13% #da3633
-        "red_border": "#441B1E",          # bg + 27% #da3633
-        "warn": "#d29922",
-        # memory-breakdown segments (monitor page): weights/kv/state reuse
-        # accent/green/warn, these two have no existing semantic token.
-        "mem_compute": "#a371f7",
-        "mem_other": "#484f58",
-        "mem_system": "#6E7681",
-        "log_bg": "#0d1117",        # terminal log panel
-        "log_fg": "#c9d1d9",
-        # sidebar (dark rail) — dark theme keeps the same near-black rail
-        "sidebar": "#0d1117",
-        "sidebar_hover": "#21262d",
-        "sidebar_fg": "#8b949e",
-        "sidebar_active": "#1f6feb",
-        "chip_bg": "#21262d",
-        "chip_border": "#30363d",
-        "btn_press": "#0d1117",           # pressed control fill
-        "control_border": "#30363d",  # form-control outline
-        "scroll_handle": "#30363d",
-        "scroll_handle_hover": "#484f58",
-        "bubble_user": "#0F1E33",         # bg + 13% #1f6feb
-        "bubble_border": "#122A50",       # bg + 27% #1f6feb
-        "sidebar_active_fg": "#58a6ff",
-        "sidebar_fg_hover": "#c9d1d9",
-        "grid": "#21262d",                       # gridlines / groove fill
-        "on_accent": "#FFFFFF",             # text drawn on a filled accent
-        "on_accent_disabled": "#484f58",
-    },
-    "light": {
-        "bg": "#F5F6FA",            # app canvas
-        "surface": "#FFFFFF",       # cards / panels
-        # Never washed by the wallpaper slider — forms pages force these solid.
-        "surface_solid": "#FFFFFF",
-        "bg_solid": "#F5F6FA",
-        "surface_hover": "#F8F9FC",
-        "btn": "#FFFFFF",
-        "btn_hover": "#F1F3F9",
-        "border": "#E9ECF4",        # card + input border
-        "dim": "#B3BAC8",           # placeholder / disabled
-        "muted": "#5A6478",         # secondary text
-        "fg": "#3A4154",            # body text
-        "title": "#1A2032",         # headings
-        "accent": "#2E6BE6",        # primary blue
-        "accent_soft": "#EAF2FF",
-        "accent_surface": "#F1F5FF",
-        "accent_hover": "#4A82F0",
-        "accent_border": "#C7DAFF",
-        "green": "#1F9763",
-        "green_bg": "#EAF7F0",
-        "green_btn": "#22A06B",
-        "green_btn_hover": "#1F9763",
-        "red": "#E5484D",
-        "red_btn": "#E5484D",
-        "red_btn_hover": "#F0666A",
-        "red_bg": "#FDECEC",
-        "red_border": "#F7CDCF",
-        "warn": "#E5853D",
-        "mem_compute": "#7C3AED",
-        "mem_other": "#B3BAC8",
-        "mem_system": "#E4E8F1",
-        "log_bg": "#0F1420",        # console-style log panel
-        "log_fg": "#A9B1C6",
-        # dark rail sidebar (design spec: sidebar stays dark in light theme)
-        "sidebar": "#151A2C",
-        "sidebar_hover": "#232A42",
-        "sidebar_fg": "#8A93A8",
-        "sidebar_active": "#2E6BE6",
-        "chip_bg": "#F1F3F9",
-        "chip_border": "#E4E8F1",
-        "btn_press": "#E4E8F1",           # pressed control fill
-        "control_border": "#E4E8F1",  # form-control outline
-        "scroll_handle": "#DDE3EE",
-        "scroll_handle_hover": "#C6CBD8",
-        "bubble_user": "#E9F0FF",         # user message fill
-        "bubble_border": "#D6E4FF",
-        "sidebar_active_fg": "#FFFFFF",
-        "sidebar_fg_hover": "#FFFFFF",
-        "grid": "#F1F3F9",                       # gridlines / groove fill
-        "on_accent": "#FFFFFF",             # text drawn on a filled accent
-        "on_accent_disabled": "#FFFFFF",
-    },
-}
 
 current_theme = "dark"
 
@@ -141,26 +38,24 @@ def c(name: str) -> str:
     return _PALETTES[current_theme].get(name, _PALETTES["dark"].get(name, "#000000"))
 
 
-WALLPAPER_ROLES = ("bg", "surface", "surface_hover", "bubble_user", "chip_bg")
-"""Tokens the 面板不透明度 slider washes while a background picture is painted.
-
-These are the cards: bubbles, the composer, inputs, chips, hovers. Sliding them
-down is the frosted look; at 100% they are solid and the picture is only
-visible where nothing covers it. Text colours, borders and accents never wash.
-"""
-
-CANVAS_ROLES = ("bg", "surface")
-"""Container fills that go fully see-through so the picture reads as the page.
-
-Which widget is a *container* is not something a token can say — ``bg`` is also
-the QLineEdit/QComboBox/QTableWidget fill — so pages ask :func:`canvas` for
-their own backgrounds instead of ``c()``.
-"""
-
-
 def canvas(role: str) -> str:
-    """`role`'s colour, or `transparent` while a picture is painted behind it."""
-    return "transparent" if (_wallpaper and role in CANVAS_ROLES) else c(role)
+    """`role`'s colour, or a translucent wash while a picture is painted behind it.
+
+    The wash follows the panel-opacity slider instead of being either fully
+    transparent or fully solid: at 100% the canvas is the solid palette colour
+    (an opaque panel really does cover the picture), at 30% the picture shows
+    through 70%. Earlier this returned a flat ``transparent`` whenever a
+    wallpaper was active, which made the slider look dead on pages whose
+    backdrop is a canvas (chat: display / composer / sidebar).
+    """
+    if not (_wallpaper and role in CANVAS_ROLES):
+        return c(role)
+    alpha = float(_wallpaper.get("panel_alpha", 1.0))
+    if alpha >= 1.0:
+        return c(role)
+    solid = hexify(c(role))
+    r, g, b = (int(solid[i:i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r}, {g}, {b}, {alpha:g})"
 
 
 def hexify(value: str) -> str:
@@ -233,864 +128,6 @@ def tint(colour: str, alpha: float, over: str = "bg") -> str:
     return mix(over, colour, alpha)
 
 
-_DARK_QSS = r"""
-QMainWindow {
-    background-color: ${bg};
-}
-
-QWidget {
-    color: ${fg};
-    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
-    font-size: 13px;
-}
-
-QSidebar, #sidebar {
-    background-color: ${surface};
-    border: none;
-}
-
-#sidebar QPushButton {
-    background-color: transparent;
-    color: ${sidebar_fg};
-    border: none;
-    border-radius: 6px;
-    padding: 10px 16px;
-    text-align: left;
-    font-size: 14px;
-}
-
-#sidebar QPushButton:hover {
-    background-color: ${btn};
-    color: ${sidebar_fg_hover};
-}
-
-#sidebar QPushButton[active="true"] {
-    background-color: ${accent_soft};
-    color: ${sidebar_active_fg};
-    border-left: 3px solid ${accent};
-}
-
-/* Collapsed rail: centered glyphs, no side padding */
-#sidebar QPushButton[rail="true"] {
-    padding: 10px 0;
-    text-align: center;
-    font-size: 15px;
-}
-
-#sidebar QPushButton#sidebarToggle {
-    background-color: transparent;
-    color: ${sidebar_fg};
-    border: none;
-    border-radius: 6px;
-    font-size: 17px;
-    text-align: left;
-    padding: 4px 14px;
-}
-
-#sidebar QPushButton#sidebarToggle:hover {
-    background-color: ${btn};
-    color: ${sidebar_fg_hover};
-}
-
-#sidebar QPushButton#sidebarToggle[rail="true"] {
-    padding: 4px 0;
-    text-align: center;
-}
-
-QGroupBox {
-    background-color: ${surface};
-    border: 1px solid ${border};
-    border-radius: 8px;
-    margin-top: 12px;
-    padding-top: 16px;
-    font-weight: bold;
-}
-
-QGroupBox::title {
-    subcontrol-origin: margin;
-    left: 12px;
-    padding: 0 6px;
-    color: ${accent};
-}
-
-#modelCard {
-    background-color: ${surface};
-    border: 1px solid ${border};
-    border-radius: 8px;
-}
-
-#modelCard:hover {
-    background-color: ${surface_hover};
-    border-color: ${muted};
-}
-
-QFrame#card {
-    background-color: ${surface};
-    border: 1px solid ${border};
-    border-radius: 8px;
-}
-
-QPushButton {
-    background-color: ${btn};
-    color: ${fg};
-    border: 1px solid ${control_border};
-    border-radius: 6px;
-    padding: 0 12px;
-    min-height: 30px;
-    font-size: 13px;
-}
-
-QPushButton:hover {
-    background-color: ${btn_hover};
-    border-color: ${muted};
-}
-
-QPushButton:pressed {
-    background-color: ${btn_press};
-}
-
-QPushButton:disabled {
-    color: ${dim};
-    border-color: ${btn};
-}
-
-QPushButton#primary {
-    background-color: ${green_btn};
-    border-color: ${green_btn_hover};
-    color: ${on_accent};
-    font-weight: bold;
-}
-
-QPushButton#primary:hover {
-    background-color: ${green_btn_hover};
-}
-
-QPushButton#primary:disabled {
-    background-color: ${btn};
-    color: ${on_accent_disabled};
-}
-
-QPushButton#danger {
-    background-color: ${red_btn};
-    border-color: ${red};
-    color: ${on_accent};
-}
-
-QPushButton#danger:hover {
-    background-color: ${red_btn_hover};
-}
-
-/* Horizontal padding only. Fusion + QSS *vertical* padding mis-computes the
-   text rect after a window resize and long text (e.g. a binary path) gets
-   its glyphs clipped/overlapped; min-height keeps the height instead. */
-QLineEdit {
-    background-color: ${bg};
-    border: 1px solid ${control_border};
-    border-radius: 6px;
-    padding: 0 8px;
-    min-height: 30px;
-    color: ${fg};
-    selection-background-color: ${sidebar_active};
-}
-
-/* QSpinBox/QComboBox are complex widgets (border + editor + buttons). A QSS
-   padding on the whole widget makes the Fusion style mis-compute the inner
-   editor rect; after a window resize the value text is then painted into a
-   wrong/clipped rect and its glyphs come out corrupted (999 -> "uuu").
-   So: keep background/border, drop the padding. */
-QSpinBox, QDoubleSpinBox, QComboBox {
-    background-color: ${bg};
-    border: 1px solid ${control_border};
-    border-radius: 6px;
-    min-height: 30px;
-    color: ${fg};
-    selection-background-color: ${sidebar_active};
-}
-
-/* On Windows the native style can override the text color of the line
-   edit embedded inside QSpinBox/QComboBox (values become black on the dark
-   background and invisible). With the Fusion style the top-level color rule
-   is honoured, and overriding the inner editor's background/border is
-   harmful: Qt's documented widget-rendering issue with sub-control
-   backgrounds makes the inner text vanish after a window resize. So we only
-   pin the color here. */
-QSpinBox QLineEdit, QDoubleSpinBox QLineEdit, QComboBox QLineEdit {
-    color: ${fg};
-    selection-background-color: ${sidebar_active};
-}
-
-QSpinBox::up-button, QDoubleSpinBox::up-button {
-    background-color: ${btn};
-    border: 1px solid ${control_border};
-    border-top-right-radius: 5px;
-    width: 18px;
-}
-
-QSpinBox::down-button, QDoubleSpinBox::down-button {
-    background-color: ${btn};
-    border: 1px solid ${control_border};
-    border-bottom-right-radius: 5px;
-    width: 18px;
-}
-
-QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
-QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {
-    background-color: ${btn_hover};
-}
-
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
-    border-color: ${accent};
-}
-
-QComboBox::drop-down {
-    border: none;
-    width: 24px;
-}
-
-QComboBox QAbstractItemView {
-    background-color: ${surface};
-    border: 1px solid ${control_border};
-    selection-background-color: ${sidebar_active};
-    color: ${fg};
-}
-
-QTableWidget {
-    background-color: ${bg};
-    alternate-background-color: ${surface};
-    border: 1px solid ${control_border};
-    border-radius: 8px;
-    gridline-color: ${btn};
-    selection-background-color: ${accent_hover};
-}
-
-QTableWidget::item {
-    padding: 6px;
-}
-
-QTableWidget::item:selected {
-    background-color: ${accent_hover};
-}
-
-QHeaderView::section {
-    background-color: ${surface};
-    color: ${muted};
-    border: none;
-    border-bottom: 1px solid ${border};
-    padding: 8px 6px;
-    font-weight: bold;
-}
-
-QTextEdit, QTextEdit[readonly="true"] {
-    background-color: ${bg};
-    border: 1px solid ${control_border};
-    border-radius: 8px;
-    color: ${fg};
-    selection-background-color: ${sidebar_active};
-}
-
-QScrollArea {
-    background-color: ${bg};
-    border: none;
-}
-
-QScrollArea > QWidget > QWidget {
-    background-color: transparent;
-}
-
-QScrollBar:vertical {
-    background-color: ${bg};
-    width: 8px;
-    border-radius: 4px;
-}
-
-QScrollBar::handle:vertical {
-    background-color: ${scroll_handle};
-    border-radius: 4px;
-    min-height: 30px;
-}
-
-QScrollBar::handle:vertical:hover {
-    background-color: ${scroll_handle_hover};
-}
-
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-    height: 0px;
-}
-
-QScrollBar:horizontal {
-    background-color: ${bg};
-    height: 8px;
-    border-radius: 4px;
-}
-
-QScrollBar::handle:horizontal {
-    background-color: ${scroll_handle};
-    border-radius: 4px;
-    min-width: 30px;
-}
-
-QTabWidget::pane {
-    border: 1px solid ${control_border};
-    border-radius: 8px;
-    background-color: ${bg};
-}
-
-QTabBar::tab {
-    background-color: ${surface};
-    color: ${muted};
-    border: none;
-    padding: 8px 16px;
-    border-bottom: 2px solid transparent;
-}
-
-QTabBar::tab:selected {
-    color: ${accent};
-    border-bottom-color: ${accent};
-}
-
-QTabBar::tab:hover {
-    color: ${fg};
-    background-color: ${btn};
-}
-
-QProgressBar {
-    background-color: ${btn};
-    border: none;
-    border-radius: 4px;
-    text-align: center;
-    color: ${fg};
-    height: 8px;
-}
-
-QProgressBar::chunk {
-    background-color: ${green_btn};
-    border-radius: 4px;
-}
-
-QLabel#title {
-    font-size: 18px;
-    font-weight: bold;
-    color: ${title};
-}
-
-QLabel#subtitle {
-    font-size: 12px;
-    color: ${muted};
-}
-
-QLabel#status-loaded {
-    color: ${green};
-    font-weight: bold;
-}
-
-QLabel#status-unloaded {
-    color: ${muted};
-}
-
-QLabel#status-loading {
-    color: ${warn};
-}
-
-QLabel#status-failed {
-    color: ${red};
-}
-
-QSplitter::handle {
-    background-color: ${btn};
-}
-
-QSplitter::handle:horizontal {
-    width: 1px;
-}
-
-#chat_input {
-    background-color: ${surface};
-    border: 1px solid ${control_border};
-    border-radius: 8px;
-    padding: 10px;
-    color: ${fg};
-}
-
-#chat_input:focus {
-    border-color: ${accent};
-}
-
-#message_user {
-    background-color: ${bubble_user};
-    border: 1px solid ${bubble_border};
-    border-radius: 8px;
-    padding: 10px;
-}
-
-#message_assistant {
-    background-color: ${surface};
-    border: 1px solid ${control_border};
-    border-radius: 8px;
-    padding: 10px;
-}
-
-/* 壁纸分页纪律：表单密集型页置 solidPanel=true 后强制实底，壁纸不再透过
-   输入框/卡片，文字对比度回到 WCAG AA；浏览型页（模型库/对话）不受影响。 */
-*[solidPanel="true"] {
-    background-color: ${bg_solid};
-}
-
-*[solidPanel="true"] QGroupBox {
-    background-color: ${surface_solid};
-}
-
-*[solidPanel="true"] QLineEdit,
-*[solidPanel="true"] QSpinBox,
-*[solidPanel="true"] QDoubleSpinBox,
-*[solidPanel="true"] QComboBox,
-*[solidPanel="true"] QTableWidget,
-*[solidPanel="true"] QTextEdit {
-    background-color: ${surface_solid};
-}
-
-*[solidPanel="true"] QScrollArea,
-*[solidPanel="true"] QScrollArea > QWidget > QWidget {
-    background-color: ${bg_solid};
-}
-"""
-
-# ------------------------------------------------------------- light theme
-# Design spec: light canvas, white cards (12px radius), blue accent #2E6BE6,
-# dark rail sidebar (#151A2C) with a blue active pill.
-
-_LIGHT_QSS = r"""
-QMainWindow {
-    background-color: ${bg};
-}
-
-QWidget {
-    color: ${fg};
-    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
-    font-size: 13px;
-}
-
-/* ---- dark rail sidebar (stays dark on purpose) ---- */
-QSidebar, #sidebar {
-    background-color: ${sidebar};
-    border: none;
-}
-
-#sidebar QLabel {
-    color: ${sidebar_fg};
-    background: transparent;
-}
-
-#sidebar QPushButton {
-    background-color: transparent;
-    color: ${sidebar_fg};
-    border: none;
-    border-radius: 10px;
-    padding: 10px 14px;
-    text-align: left;
-    font-size: 14px;
-}
-
-#sidebar QPushButton:hover {
-    background-color: ${sidebar_hover};
-    color: ${sidebar_fg_hover};
-}
-
-#sidebar QPushButton[active="true"] {
-    background-color: ${sidebar_active};
-    color: ${sidebar_active_fg};
-    border: none;
-}
-
-/* Collapsed rail: centered glyphs, no side padding */
-#sidebar QPushButton[rail="true"] {
-    padding: 10px 0;
-    text-align: center;
-    font-size: 15px;
-}
-
-#sidebar QPushButton#sidebarToggle {
-    background-color: transparent;
-    color: ${sidebar_fg};
-    border: none;
-    border-radius: 10px;
-    font-size: 17px;
-    text-align: left;
-    padding: 4px 14px;
-}
-
-#sidebar QPushButton#sidebarToggle:hover {
-    background-color: ${sidebar_hover};
-    color: ${sidebar_fg_hover};
-}
-
-#sidebar QPushButton#sidebarToggle[rail="true"] {
-    padding: 4px 0;
-    text-align: center;
-}
-
-/* ---- cards ---- */
-QGroupBox {
-    background-color: ${surface};
-    border: 1px solid ${border};
-    border-radius: 12px;
-    margin-top: 12px;
-    padding-top: 16px;
-    font-weight: bold;
-}
-
-QGroupBox::title {
-    subcontrol-origin: margin;
-    left: 14px;
-    padding: 0 6px;
-    color: ${title};
-}
-
-#modelCard {
-    background-color: ${surface};
-    border: 1px solid ${border};
-    border-radius: 12px;
-}
-
-#modelCard:hover {
-    background-color: ${surface};
-    border-color: ${accent_border};
-}
-
-/* Generic white card used by pages that group controls outside a QGroupBox
-   (e.g. the download page's manual-fetch panel). */
-QFrame#card {
-    background-color: ${surface};
-    border: 1px solid ${border};
-    border-radius: 12px;
-}
-
-/* ---- buttons ---- */
-QPushButton {
-    background-color: ${btn};
-    color: ${fg};
-    border: 1px solid ${control_border};
-    border-radius: 10px;
-    padding: 0 14px;
-    min-height: 32px;
-    font-size: 13px;
-}
-
-QPushButton:hover {
-    background-color: ${btn_hover};
-    border-color: ${accent_border};
-}
-
-QPushButton:pressed {
-    background-color: ${btn_press};
-}
-
-QPushButton:disabled {
-    color: ${dim};
-    border-color: ${border};
-    background-color: ${surface_hover};
-}
-
-QPushButton#primary {
-    background-color: ${accent};
-    border-color: ${accent};
-    color: ${on_accent};
-    font-weight: bold;
-}
-
-QPushButton#primary:hover {
-    background-color: ${accent_hover};
-    border-color: ${accent_hover};
-}
-
-QPushButton#primary:disabled {
-    background-color: ${accent_border};
-    border-color: ${accent_border};
-    color: ${on_accent_disabled};
-}
-
-QPushButton#danger {
-    background-color: ${red_btn};
-    border-color: ${red_btn};
-    color: ${on_accent};
-}
-
-QPushButton#danger:hover {
-    background-color: ${red_btn_hover};
-    border-color: ${red_btn_hover};
-}
-
-/* ---- inputs ----
-   Horizontal padding only. Fusion + QSS *vertical* padding mis-computes the
-   text rect after a window resize and long text (e.g. a binary path) gets
-   its glyphs clipped/overlapped; min-height keeps the height instead. */
-QLineEdit {
-    background-color: ${surface};
-    border: 1px solid ${control_border};
-    border-radius: 10px;
-    padding: 0 12px;
-    min-height: 34px;
-    color: ${fg};
-    selection-background-color: ${accent_border};
-}
-
-/* Complex widgets: keep background/border, drop padding (see DARK_THEME). */
-QSpinBox, QDoubleSpinBox, QComboBox {
-    background-color: ${surface};
-    border: 1px solid ${control_border};
-    border-radius: 10px;
-    min-height: 34px;
-    color: ${fg};
-    selection-background-color: ${accent_border};
-}
-
-QSpinBox QLineEdit, QDoubleSpinBox QLineEdit, QComboBox QLineEdit {
-    color: ${fg};
-    selection-background-color: ${accent_border};
-}
-
-QSpinBox::up-button, QDoubleSpinBox::up-button {
-    background-color: ${surface_hover};
-    border: 1px solid ${control_border};
-    border-top-right-radius: 9px;
-    width: 18px;
-}
-
-QSpinBox::down-button, QDoubleSpinBox::down-button {
-    background-color: ${surface_hover};
-    border: 1px solid ${control_border};
-    border-bottom-right-radius: 9px;
-    width: 18px;
-}
-
-QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
-QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {
-    background-color: ${btn_hover};
-}
-
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
-    border-color: ${accent};
-}
-
-QComboBox::drop-down {
-    border: none;
-    width: 24px;
-}
-
-QComboBox QAbstractItemView {
-    background-color: ${surface};
-    border: 1px solid ${control_border};
-    border-radius: 10px;
-    selection-background-color: ${accent_soft};
-    selection-color: ${title};
-    color: ${fg};
-}
-
-/* ---- tables ---- */
-QTableWidget {
-    background-color: ${surface};
-    alternate-background-color: ${surface_hover};
-    border: 1px solid ${border};
-    border-radius: 12px;
-    gridline-color: ${grid};
-    selection-background-color: ${accent_soft};
-    selection-color: ${title};
-}
-
-QTableWidget::item {
-    padding: 6px;
-}
-
-QTableWidget::item:selected {
-    background-color: ${accent_soft};
-}
-
-QHeaderView::section {
-    background-color: ${surface_hover};
-    color: ${muted};
-    border: none;
-    border-bottom: 1px solid ${border};
-    padding: 10px 8px;
-    font-weight: bold;
-}
-
-/* ---- text / scroll ---- */
-QTextEdit, QTextEdit[readonly="true"] {
-    background-color: ${surface};
-    border: 1px solid ${border};
-    border-radius: 12px;
-    color: ${fg};
-    selection-background-color: ${accent_border};
-}
-
-QScrollArea {
-    background-color: transparent;
-    border: none;
-}
-
-QScrollArea > QWidget > QWidget {
-    background-color: transparent;
-}
-
-QScrollBar:vertical {
-    background-color: transparent;
-    width: 10px;
-    border-radius: 5px;
-}
-
-QScrollBar::handle:vertical {
-    background-color: ${scroll_handle};
-    border-radius: 5px;
-    min-height: 30px;
-}
-
-QScrollBar::handle:vertical:hover {
-    background-color: ${scroll_handle_hover};
-}
-
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-    height: 0px;
-}
-
-QScrollBar:horizontal {
-    background-color: transparent;
-    height: 10px;
-    border-radius: 5px;
-}
-
-QScrollBar::handle:horizontal {
-    background-color: ${scroll_handle};
-    border-radius: 5px;
-    min-width: 30px;
-}
-
-/* ---- tabs ---- */
-QTabWidget::pane {
-    border: 1px solid ${border};
-    border-radius: 12px;
-    background-color: ${surface};
-    top: -1px;
-}
-
-QTabBar::tab {
-    background-color: transparent;
-    color: ${muted};
-    border: none;
-    padding: 8px 16px;
-    border-bottom: 2px solid transparent;
-}
-
-QTabBar::tab:selected {
-    color: ${accent};
-    border-bottom-color: ${accent};
-}
-
-QTabBar::tab:hover {
-    color: ${title};
-}
-
-/* ---- progress ---- */
-QProgressBar {
-    background-color: ${border};
-    border: none;
-    border-radius: 4px;
-    text-align: center;
-    color: ${muted};
-    height: 8px;
-}
-
-QProgressBar::chunk {
-    background-color: ${green_btn};
-    border-radius: 4px;
-}
-
-/* ---- labels ---- */
-QLabel#title {
-    font-size: 18px;
-    font-weight: bold;
-    color: ${title};
-}
-
-QLabel#subtitle {
-    font-size: 12px;
-    color: ${muted};
-}
-
-QLabel#status-loaded {
-    color: ${green};
-    font-weight: bold;
-}
-
-QLabel#status-unloaded {
-    color: ${muted};
-}
-
-QLabel#status-loading {
-    color: ${warn};
-}
-
-QLabel#status-failed {
-    color: ${red};
-}
-
-QSplitter::handle {
-    background-color: ${border};
-}
-
-QSplitter::handle:horizontal {
-    width: 1px;
-}
-
-/* ---- chat ---- */
-#chat_input {
-    background-color: ${surface};
-    border: 1px solid ${border};
-    border-radius: 14px;
-    padding: 12px;
-    color: ${fg};
-}
-
-#chat_input:focus {
-    border-color: ${accent};
-}
-
-#message_user {
-    background-color: ${bubble_user};
-    border: none;
-    border-radius: 14px;
-    padding: 12px;
-}
-
-#message_assistant {
-    background-color: ${surface};
-    border: 1px solid ${border};
-    border-radius: 14px;
-    padding: 12px;
-}
-
-/* 壁纸分页纪律：表单密集型页置 solidPanel=true 后强制实底（见深色主题同款）。 */
-*[solidPanel="true"] {
-    background-color: ${bg_solid};
-}
-
-*[solidPanel="true"] QGroupBox {
-    background-color: ${surface_solid};
-}
-
-*[solidPanel="true"] QLineEdit,
-*[solidPanel="true"] QSpinBox,
-*[solidPanel="true"] QDoubleSpinBox,
-*[solidPanel="true"] QComboBox,
-*[solidPanel="true"] QTableWidget,
-*[solidPanel="true"] QTextEdit {
-    background-color: ${surface_solid};
-}
-
-*[solidPanel="true"] QScrollArea,
-*[solidPanel="true"] QScrollArea > QWidget > QWidget {
-    background-color: ${bg_solid};
-}
-"""
-
 _QSS_TEMPLATES = {"dark": Template(_DARK_QSS), "light": Template(_LIGHT_QSS)}
 
 
@@ -1110,7 +147,26 @@ def render_theme(name: str = "dark", overrides: dict | None = None,
     custom palette fails loudly instead of shipping a half-coloured UI.
     """
     template = _QSS_TEMPLATES.get(name, _QSS_TEMPLATES["dark"])
-    return template.substitute(with_panel_alpha(theme_tokens(name, overrides), panel_alpha))
+    washed = with_panel_alpha(theme_tokens(name, overrides), panel_alpha)
+    return template.substitute(forms_tokens(washed, panel_alpha))
+
+
+def forms_tokens(tokens: dict, panel_alpha: float) -> dict:
+    """表单页专用的 surface_forms / bg_forms。
+
+    与 with_panel_alpha 洗出来的值一致；保留独立令牌只是为了 QSS 里
+    solidPanel 规则还能单独覆盖（将来若要再引入下限，只改这里）。
+    """
+    out = dict(tokens)
+    alpha = max(float(panel_alpha), FORMS_PANEL_FLOOR)
+    if alpha >= 1.0:
+        out["surface_forms"] = out["surface_solid"]
+        out["bg_forms"] = out["bg_solid"]
+        return out
+    for src, dst in (("surface_solid", "surface_forms"), ("bg_solid", "bg_forms")):
+        r, g, b = (int(out[src][i:i + 2], 16) for i in (1, 3, 5))
+        out[dst] = f"rgba({r}, {g}, {b}, {alpha:g})"
+    return out
 
 
 DARK_THEME = render_theme("dark")
@@ -1167,17 +223,6 @@ def set_wallpaper(state: dict | None):
 
 def wallpaper_state() -> dict | None:
     return _wallpaper
-
-
-TEXT_CONTRAST_FLOOR = 4.5
-"""WCAG's body-text bar. Anything below it is what "字看不清" actually measures."""
-
-SOFT_TEXT_FLOOR = 3.0
-"""Secondary ink. Over a mid-grey painting, 4.5:1 forces body and secondary text
-onto the same near-black, so the hierarchy is paid for with legibility it never
-needed; 3.0 keeps 次要文字 visibly 次要."""
-
-INK_FLOORS = {"muted": SOFT_TEXT_FLOOR, "dim": SOFT_TEXT_FLOOR}
 
 
 def ink_for(colour: str, behind: str, floor: float = TEXT_CONTRAST_FLOOR) -> str:
@@ -1262,10 +307,18 @@ def artwork_colour(tokens: dict, state: dict | None) -> str | None:
     from lmloader.gui import wallpaper
 
     mean = wallpaper.average_colour(state["source"])
-    return None if mean is None else mix(tokens["bg"], mean, state["strength"])
+    if mean is None:
+        return None
+    # Mirror WallpaperHost.paintEvent: the picture is laid at `strength`, then a
+    # bg-coloured scrim of WALLPAPER_SCRIM covers it, so the surviving picture
+    # weight is strength * (1 - WALLPAPER_SCRIM). card_ink must model exactly
+    # this composite or it will pick ink for a brighter background than reality.
+    surviving = state["strength"] * (1.0 - WALLPAPER_SCRIM)
+    return mix(tokens["bg"], mean, surviving)
 
 
-def apply_theme(app, name: str, overrides: dict | None = None, wallpaper: dict | None = None):
+def apply_theme(app, name: str, overrides: dict | None = None, wallpaper: dict | None = None,
+                target=None):
     """Switch the running app's theme; safe to call anytime.
 
     `overrides` lets a custom palette ride on top of `name`'s base shape. The
@@ -1275,6 +328,14 @@ def apply_theme(app, name: str, overrides: dict | None = None, wallpaper: dict |
     `wallpaper` turns on the background picture: the big surface tokens go
     translucent (``panel_alpha``) so the image painted by ``WallpaperHost`` reads
     through them, while text, borders and accents stay solid.
+
+    `target` applies the stylesheet to ONE window instead of the whole app.
+    Repolishing the app costs ~92ms (all top-levels, 400+ widgets); the same
+    stylesheet on the window costs ~29ms. The wallpaper sliders use that for
+    live preview and commit through the app-wide path once, so dialogs and
+    menus end up themed too. A window left with a preview stylesheet must clear
+    it (``setStyleSheet("")``) before the app-wide apply, or it keeps the stale
+    preview QSS on top.
     """
     global current_theme
     state = set_wallpaper(wallpaper)
@@ -1286,7 +347,11 @@ def apply_theme(app, name: str, overrides: dict | None = None, wallpaper: dict |
         current_theme = "custom"
     else:
         current_theme = name if name in THEMES else "dark"
-    app.setStyleSheet(render_theme(name, overrides, panel))
+    qss = render_theme(name, overrides, panel)
+    if target is not None:
+        target.setStyleSheet(qss)
+    else:
+        app.setStyleSheet(qss)
     # The QPalette can't carry alpha through QColor("#…"), and it only ever backs
     # dialogs/menus — those stay solid even when the main window is frosted.
     app.setPalette(build_palette(hex_tokens))

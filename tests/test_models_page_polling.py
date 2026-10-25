@@ -280,6 +280,40 @@ def test_failed_poll_short_circuits_before_touching_the_payload(qt_app):
         "indistinguishable from a deliberate early-out"
     )
 
+
+def test_client_keeps_a_failed_query_apart_from_an_empty_loaded_list(monkeypatch):
+    """H2 的判据：真客户端不许把「没连上」折成「什么都没加载」。
+
+    页面侧的 None 分支由上面的测试拿假 api 把关；变异台改的是真方法里的
+    except 分支，假 api 永远察觉不到，所以这条走真实实现。三态要分开：
+    None == 查询失败，[] == 后端明确说引擎都卸了。
+    """
+    from lmloader.gui import api_client
+
+    class _Resp:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self._payload
+
+    def refuse(*_a, **_kw):
+        raise ConnectionError("后端没起来")
+
+    api = api_client.LMLoaderAPI("http://127.0.0.1:9")
+    monkeypatch.setattr(api_client, "http_get", refuse)
+    assert api.fetch_loaded_models_or_none() is None, (
+        "连不上回 None；回 [] 等于告诉页面「所有引擎都没了」，徽章会全体清空"
+    )
+
+    monkeypatch.setattr(api_client, "http_get", lambda *a, **kw: _Resp({"loaded": []}))
+    assert api.fetch_loaded_models_or_none() == [], (
+        "真的空列表要照实回 []，这是「引擎确实都卸了」，不是查询失败"
+    )
+
 def test_empty_list_does_clear_the_badges(qt_app):
     """The mirror image: a genuine empty list MUST clear them.
 

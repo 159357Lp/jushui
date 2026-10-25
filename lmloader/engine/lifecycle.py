@@ -1,20 +1,31 @@
-"""Model lifecycle — spawn and manage llama-server processes."""
+"""Model lifecycle — spawn and manage llama-server processes.
+
+模块拆分后的分层（本模块是 façade，旧 import 路径全部保留）：
+  * ``lifecycle_instance.py``  ModelInstance 与 is_decision_model
+  * ``proc_launch.py``         ProcessLaunchMixin：端口/环境/健康检查/d3 契约
+留在本模块的是进程管理本身（load/unload/watchdog/reap/proxy）与
+``_get_run_config_sync`` / ``_host_free_snapshot``。测试 monkeypatch 的
+``kill_process_tree``、``router``、``db``、``_get_run_config_sync`` 都从本模块
+查名字，调用者必须同模块，搬走会让 patch 静默失效。
+"""
 
 import asyncio
-import os
-import re
-import socket
+import math
 import sys
 import time
-from collections import deque
 from pathlib import Path
 from typing import Optional
 
 import httpx
 
 from lmloader.config import settings
+from lmloader.engine.lifecycle_instance import (  # noqa: F401
+    ModelInstance,
+    is_decision_model,
+)
+from lmloader.engine.proc_launch import ProcessLaunchMixin
 from lmloader.engine.registry import engine_registry
-from lmloader.engine.router import LaunchConfig, router
+from lmloader.engine.router import router
 from lmloader.infra.database import ModelRecord, db
 from lmloader.engine import run_stats
 from lmloader.infra.events import event_log
@@ -27,6 +38,7 @@ from lmloader.infra.proc_util import (
 )
 from lmloader.logger import logger
 
+
 # Upper bound on the dead-engine sweep behind GET /api/models/loaded. The GUI
 # polls that endpoint with a 10s timeout and treats an empty list as "nothing is
 # loaded", so a sweep that outlives the client would clear every badge. Kept
@@ -38,17 +50,6 @@ REAP_TIMEOUT = 5.0
 # 超过这个时间就当没测到（表里写"没报"），由 _host_free_snapshot 的 wait_for 执行。
 _HOST_PROBE_TIMEOUT = 3.0
 
-# llama-common echoes every resolved parameter and tokenizer detail, but only
-# once verbosity passes its default. We assembled those arguments ourselves, so
-# echoing them back is noise; the server's own operational lines still pass.
-# See _read_stderr, which pairs this with libllama's untagged INFO stream.
-_V4_ECHO_TAGS = frozenset({"common_param", "common_init_", "common_params_fit_impl"})
-
-# Only used to decide what must never be swallowed as a multi-line-dump
-# continuation: llama.cpp prints its own aborts and ggml assertion failures
-# without the "<elapsed> <level> " prefix, so nothing but the wording tells us.
-_CRASH_KEYS = ("error", "fatal", "failed", "abort", "assert", "exception")
-
 
 async def _get_run_config_sync(model_name: str) -> Optional[dict]:
     """Load the saved per-model run config (None if not saved)."""
@@ -57,18 +58,6 @@ async def _get_run_config_sync(model_name: str) -> Optional[dict]:
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Failed to load run config for {model_name}: {e}")
         return None
-
-
-def is_decision_model(model: ModelRecord, engine_kind: str) -> bool:
-    """True for either shape of decision model: a d3 package (kind "d3") or a
-    decision-type GGUF. The GGUF variant resolves with kind "llama" (see
-    router.resolve_engine), so its ``decision_type`` metadata is the only mark.
-
-    ``engine_kind`` is the caller's already-resolved shortcut; the record is
-    judged on its own so callers that never resolved an engine (the model list)
-    get the same answer from one implementation.
-    """
-    return engine_kind == "d3" or router.is_decision_model(model)
 
 
 async def _host_free_snapshot() -> Optional[dict]:
@@ -91,493 +80,7 @@ async def _host_free_snapshot() -> Optional[dict]:
         return None
 
 
-class ModelInstance:
-    def __init__(
-        self,
-        model: ModelRecord,
-        process: asyncio.subprocess.Process,
-        launch_config: LaunchConfig,
-        pinned: bool = False,
-    ):
-        self.model = model
-        self.process = process
-        self.launch_config = launch_config
-        # Decision models are resident infrastructure (served on
-        # /v1/systemone, slow to cold-start): automatic eviction paths —
-        # switch bulk-unload and the idle watchdog — must never take them.
-        # Explicit user unload and backend shutdown still do.
-        self.pinned = pinned
-        self.base_url = f"http://{launch_config.host}:{launch_config.port}"  # FIXED: B5
-        self.started_at = time.time()
-        # Last time this instance served a request; drives idle auto-unload.
-        self.last_active_at = time.time()
-        self._stderr_task: Optional[asyncio.Task] = None
-        # Bounded raw-stderr ring, only read when the engine dies at boot so a
-        # rejected launch flag can be diagnosed instead of guessed at.
-        self._stderr_raw: deque[str] = deque(maxlen=80)
-        # slot -> latest timing metrics parsed from print_timing output
-        self.latest_timing: dict[int, dict] = {}
-        # (device, kind) -> the distinct allocations the engine printed for it,
-        # as (printing function, MiB). One key can legitimately hold several
-        # buffers: with MTP on, llama.cpp prints CUDA0 KV twice — the main
-        # context's q4_0 buffer and the draft context's f16 one (measured at ctx
-        # 65536 / -ngl 60: 1080.00 + 256.00 MiB, and the free-VRAM delta of
-        # 15293 MiB only reconciles if both are counted). But sched_reserve also
-        # reprints the *same* reservation on every graph re-reserve, so an
-        # identical (function, MiB) pair under one key is a reprint, not a second
-        # buffer. Two separate buffers of exactly the same size printed by the
-        # same function would be merged here — that costs at most the 0.95 MiB
-        # per-context output buffer, not a KV or weights line.
-        self.memory_buffers: dict[tuple[str, str], list[tuple[str, float]]] = {}
-        self.memory_summary_emitted = False
-        # prompt 缓存的**实时占用**（引擎每轮 update 打一条 "cache state: N prompts,
-        # X MiB (limits: L MiB, T tokens...)"）。这跟 --cache-ram 设的上限是两回事：
-        # 上限是"设了多少"，这条才是"当下占了多少"。2026-10-21 那次 2.4 t/s 的塌陷
-        # 就是占用（6 条 4754 MiB）逼近上限（8192 MiB）时发生的，光看配置列查不出来。
-        # None = 这条引擎版本/级别下没打过，不写成 0。
-        self.cache_state: Optional[dict] = None
-        # 速度档案的"负载上下文"：加载那一刻有谁同驻、当时解算出的显存账。
-        # 由 load_model 填，_parse_timing 每条记录原样带走——没有它，同一个配置
-        # 在不同共存状态下跑出的速度差会被当成配置差异。
-        self.run_env: dict = {}
-        # d3 packages only: the System One contract reported by the package's
-        # own server (modalities, token/media limits). None for other engines.
-        self.system_one: Optional[dict] = None
-
-    def is_alive(self) -> bool:
-        """True while the engine process is still running.
-
-        Uses only ``returncode``, matching the rest of this module (see
-        ``_wait_for_health`` and ``_kill_process``). Do NOT be tempted to call
-        ``poll()`` here: ``asyncio.subprocess.Process`` on Windows has no such
-        method and raises AttributeError — an earlier version of this function
-        called it, treated the AttributeError as "cannot tell", and consequently
-        marked every healthy engine as dead.
-
-        asyncio updates ``returncode`` via its child watcher, so it becomes
-        non-None once the process is reaped. It can lag by a fraction of a
-        second after the exit, which is harmless for our purpose: the dead
-        engine is corrected on the next poll either way.
-        """
-        proc = self.process
-        if proc is None:
-            return False
-        return getattr(proc, "returncode", None) is None
-
-    def _arg_value(self, key: str) -> Optional[str]:
-        args = self.launch_config.args
-        for i, a in enumerate(args):
-            if a == key and i + 1 < len(args):
-                return args[i + 1]
-        return None
-
-    def to_dict(self) -> dict:
-        return {
-            "model": self.model.to_dict(),
-            "port": self.launch_config.port,
-            "engine_slot": self.launch_config.engine_slot,
-            "engine_kind": self.launch_config.kind,
-            # The GUI shows this row's call URL, and a decision model has no
-            # chat endpoint — read it off the same predicate the loader used to
-            # pin it, so the badge and the refusal can never disagree.
-            "is_decision_model": is_decision_model(self.model, self.launch_config.kind),
-            "pinned": self.pinned,
-            "system_one": self.system_one,
-            "base_url": self.base_url,
-            "api_base": f"{self.base_url}/v1",
-            "pid": self.process.pid,
-            "started_at": self.started_at,
-            "mmproj": self.launch_config.mmproj_path,
-            "ctx_size": self._arg_value("-c"),
-            "gpu_layers": self._arg_value("--n-gpu-layers"),
-            "threads": self._arg_value("--threads"),
-            "parallel": self._arg_value("--parallel"),
-            "flash_attn": self._arg_value("--flash-attn"),
-            "metrics": self._latest_metrics(),
-            "memory": self.memory_breakdown(),
-            "cache_state": self.cache_state,
-            # 这一行给实时区用：它记的是"这次加载之前"机器还剩多少，加载后不再变，
-            # 所以要跟 cache_state（每次请求都刷新）一样能读到，否则当场就看不出
-            # bad allocation 是不是主机内存不够。
-            "host_free": (self.run_env or {}).get("host"),
-        }
-
-    def _latest_metrics(self) -> Optional[dict]:
-        """Most recent timing snapshot across slots (LM Studio-style stats)."""
-        if not self.latest_timing:
-            return None
-        slot, m = max(self.latest_timing.items(), key=lambda kv: kv[1].get("ts", 0))
-        out = dict(m)
-        out["slot"] = slot
-        # Prefer the full-request average once the request has finished.
-        if out.get("tg_final"):
-            out["tg"] = out["tg_final"]
-        return out
-
-    # llama.cpp prefixes every stderr line it initiates with "<elapsed> <level>
-    # <tag>: " — "1.23.456.789 I srv  llama_server: ...". llama-common and the
-    # server insert a module word (srv/cmn/slot/spec) before the function name,
-    # libllama lines have no module, and "slot  operator ():" puts empty parens
-    # before the colon, so the tag has to be allowed to be followed by them.
-    _RE_ENG_LINE = re.compile(
-        r"^\d+\.\d+\.\d+\.\d+\s+([IWED])\s+(?:(srv|cmn|slot|spec)\s+)?(\S+?)\s*(?:\(\S*\)\s*)?:"
-    )
-
-    # llama.cpp prints one line per (device, buffer class) when it allocates,
-    # e.g. "load_tensors:  CPU_Mapped model buffer size = 2009.38 MiB" or
-    # "llama_kv_cache:  CUDA0 KV buffer size = 96.00 MiB". Only visible at -lv 4.
-    _RE_MEMBUF = re.compile(
-        r"\b(?P<device>[A-Za-z][A-Za-z0-9_]*)\s+"
-        r"(?P<kind>model|KV|RS|compute|output)\s+buffer size\s*=\s*"
-        r"(?P<mib>[0-9]+(?:\.[0-9]+)?)\s*MiB"
-    )
-    _MEM_KINDS = {
-        "model": "weights",
-        "KV": "kv",
-        "RS": "recurrent",
-        "compute": "compute",
-        "output": "output",
-    }
-
-    @staticmethod
-    def _device_bucket(device: str) -> str:
-        """CUDA0/Vulkan0/Metal are device memory; CPU*/…_Host are system RAM.
-
-        Pinned host buffers show up as "CUDA_Host", so the _Host suffix must be
-        checked before the CUDA prefix.
-        """
-        if device.startswith("CPU") or device.endswith("_Host"):
-            return "ram"
-        return "vram"
-
-    def parse_memory_line(self, line: str) -> bool:
-        """Record one allocation-report line. True if this line was one."""
-        m = self._RE_MEMBUF.search(line)
-        if not m:
-            return False
-        kind = self._MEM_KINDS.get(m.group("kind"))
-        if not kind:
-            return False
-        # The printing function is what tells a second allocation apart from a
-        # reprint of the first: both the main and the draft KV cache are printed
-        # by llama_kv_cache, so only the size can separate them.
-        eng = self._RE_ENG_LINE.match(line)
-        tag = eng.group(3) if eng else "?"
-        entry = (tag, float(m.group("mib")))
-        buffers = self.memory_buffers.setdefault(
-            (m.group("device"), kind), [])
-        if entry not in buffers:
-            buffers.append(entry)
-        return True
-
-    def memory_breakdown(self) -> Optional[dict]:
-        """Engine-reported weights / KV / state split across VRAM and RAM, MiB.
-
-        None until the engine has printed anything, so the GUI can tell "not
-        reported yet" apart from "reported as zero".
-        """
-        if not self.memory_buffers:
-            return None
-        buckets: dict[str, dict[str, float]] = {
-            "vram": {}, "ram": {},
-        }
-        devices: dict[str, dict[str, float]] = {}
-        for (device, kind), entries in self.memory_buffers.items():
-            mib = sum(v for _tag, v in entries)
-            bucket = self._device_bucket(device)
-            buckets[bucket][kind] = buckets[bucket].get(kind, 0.0) + mib
-            devices.setdefault(device, {})[kind] = mib
-        return {
-            "vram": buckets["vram"],
-            "ram": buckets["ram"],
-            "devices": devices,
-            "total_mib": {
-                "vram": sum(buckets["vram"].values()),
-                "ram": sum(buckets["ram"].values()),
-            },
-        }
-
-    def _memory_log_line(self) -> str:
-        bd = self.memory_breakdown()
-        if not bd:
-            return ""
-        v, r = bd["vram"], bd["ram"]
-        return (
-            f"显存 权重 {v.get('weights', 0):.0f} + KV {v.get('kv', 0):.0f} "
-            f"+ 状态 {v.get('recurrent', 0):.0f} + 计算 {v.get('compute', 0):.0f} MiB；"
-            f"内存 权重 {r.get('weights', 0):.0f} + KV {r.get('kv', 0):.0f} "
-            f"+ 状态 {r.get('recurrent', 0):.0f} + 计算 {r.get('compute', 0):.0f} MiB"
-        )
-
-    # llama.cpp prints this on every srv update once the prompt cache is wired
-    # up: "cache state: 6 prompts, 4754.323 MiB (limits: 8192.000 MiB, 16128
-    # tokens, 8589934592 est)". The trailing "est" field appeared with the
-    # -4139-era cache accounting and is absent on older builds, so it is optional.
-    _RE_CACHE_STATE = re.compile(
-        r"cache state:\s*(?P<prompts>\d+)\s+prompts,\s*(?P<mib>[0-9]+(?:\.[0-9]+)?)\s*MiB"
-        r"\s*\(limits:\s*(?P<limit_mib>[0-9]+(?:\.[0-9]+)?)\s*MiB,\s*"
-        r"(?P<limit_tokens>\d+)\s+tokens(?:,\s*(?P<est>\d+)\s+est)?\)"
-    )
-
-    def parse_cache_state_line(self, line: str) -> bool:
-        """Record the live prompt-cache occupancy. True if this line was one."""
-        m = self._RE_CACHE_STATE.search(line)
-        if not m:
-            return False
-        self.cache_state = {
-            "prompts": int(m.group("prompts")),
-            "mib": float(m.group("mib")),
-            "limit_mib": float(m.group("limit_mib")),
-            "limit_tokens": int(m.group("limit_tokens")),
-            "est": int(m.group("est")) if m.group("est") else None,
-            "ts": time.time(),
-        }
-        return True
-
-    # print_timing line patterns (llama.cpp / PrismML fork share these)
-    _RE_TG = re.compile(
-        r"print_timing:\s*id\s+(\d+)\s*\|.*?n_gen\s*=\s*(\d+)\s*,\s*tg\s*=\s*([\d.]+)\s*t/s"
-        r"(?:\s*,\s*tg_3s\s*=\s*([\d.]+))?"
-    )
-    _RE_PROMPT = re.compile(
-        r"prompt eval time\s*=\s*[\d.]+\s*ms\s*/\s*(\d+)\s*tokens\s*"
-        r"\([^)]*?([\d.]+)\s*tokens per second\)"
-    )
-    _RE_EVAL = re.compile(
-        r"(?<![A-Za-z])eval time\s*=\s*[\d.]+\s*ms\s*/\s*(\d+)\s*tokens\s*"
-        r"\([^)]*?([\d.]+)\s*tokens per second\)"
-    )
-    _RE_ACCEPT = re.compile(
-        r"draft acceptance\s*=\s*([\d.]+)\s*\(\s*(\d+)\s*accepted\s*/\s*(\d+)\s*generated\s*\)"
-        r"\s*,\s*mean len\s*=\s*([\d.]+)"
-    )
-
-    def _parse_timing(self, line: str):
-        """Parse one engine line; on a print_timing hit, record metrics + event.
-
-        返回一条速度档案记录（仅生成收尾那条），由 _read_stderr 落库。
-        """
-        m = self._RE_ACCEPT.search(line)
-        if m:
-            rate, accepted, generated, mean_len = m.groups()
-            slot = self._slot_from_line(line)
-            snap = self.latest_timing.setdefault(slot, {"ts": time.time()})
-            snap.update({
-                "ts": time.time(), "acceptance": float(rate),
-                "accepted": int(accepted), "drafted": int(generated),
-                "mean_len": float(mean_len),
-            })
-            event_log.info(
-                "timing",
-                f"MTP 命中率 {float(rate) * 100:.1f}%（接受 {accepted} / 草稿 {generated}），"
-                f"平均每轮命中 {float(mean_len):.2f} tokens",
-                model=self.model.name, slot=slot,
-                metrics={"kind": "acceptance", "acceptance": float(rate),
-                         "accepted": int(accepted), "drafted": int(generated),
-                         "mean_len": float(mean_len)},
-            )
-            return
-
-        m = self._RE_TG.search(line)
-        if m:
-            slot_s, n_gen, tg, tg3 = m.groups()
-            slot = int(slot_s)
-            snap = self.latest_timing.setdefault(slot, {"ts": time.time()})
-            # Live snapshot (printed every ~3s during long generations);
-            # the final eval-time line below supersedes it.
-            snap.update({
-                "ts": time.time(), "n_gen": int(n_gen), "tg": float(tg),
-                "tg_3s": float(tg3) if tg3 else float(tg),
-            })
-            return
-
-        m = self._RE_PROMPT.search(line)
-        if m:
-            tokens, tps = m.groups()
-            slot = self._slot_from_line(line)
-            snap = {
-                "ts": time.time(),
-                "prompt_tokens": int(tokens),
-                "prompt_tps": float(tps),
-            }
-            self.latest_timing[slot] = snap
-            event_log.info(
-                "timing",
-                f"提示词处理 {tokens} tokens @ {float(tps):.1f} t/s",
-                model=self.model.name, slot=slot,
-                metrics={"kind": "prompt", "prompt_tokens": int(tokens),
-                         "prompt_tps": float(tps)},
-            )
-            return
-
-        m = self._RE_EVAL.search(line)
-        if m:
-            tokens, tps = m.groups()
-            slot = self._slot_from_line(line)
-            snap = self.latest_timing.setdefault(slot, {"ts": time.time()})
-            snap.update({"ts": time.time(), "gen_tokens": int(tokens),
-                         "tg_final": float(tps)})
-            # Final authoritative generation speed for this request.
-            snap.setdefault("tg", float(tps))
-            event_log.info(
-                "timing",
-                f"生成 {tokens} tokens，平均速度 {float(tps):.1f} t/s",
-                model=self.model.name, slot=slot,
-                metrics={"kind": "tg_final", "tg": float(tps),
-                         "gen_tokens": int(tokens)},
-            )
-            lc = self.launch_config
-            return run_stats.build_record(
-                model_name=self.model.name,
-                args=getattr(lc, "args", None) or [],
-                engine_kind=getattr(lc, "kind", None),
-                build=getattr(lc, "engine_slot", None),
-                snap=snap, slot=slot,
-                env={**getattr(self, "run_env", {}),
-                     "mem": self.memory_breakdown(),
-                     "cache": self.cache_state},
-            )
-
-    @staticmethod
-    def _slot_from_line(line: str) -> int:
-        m = re.search(r"print_timing:\s*id\s+(\d+)\s*\|", line)
-        return int(m.group(1)) if m else 0
-
-    def start_stderr_reader(self):
-        """Start background task to read stderr and prevent blocking."""
-        if self.process.stderr:
-            self._stderr_task = asyncio.create_task(self._read_stderr())
-
-    def take_stderr_tail(self, limit: int = 25) -> str:
-        """Recent raw stderr lines, for diagnosing an engine that died at boot."""
-        lines = [ln for ln in getattr(self, "_stderr_raw", []) if ln.strip()]
-        return "\n".join(lines[-limit:]) or "(no stderr captured)"
-
-    def touch_activity(self):
-        """Mark this instance as recently used (resets the idle-unload timer)."""
-        self.last_active_at = time.time()
-
-    def idle_minutes(self) -> float:
-        return (time.time() - self.last_active_at) / 60.0
-
-    @staticmethod
-    def _clean_engine_line(raw: str) -> str | None:
-        """Normalise one llama-server stderr line; drop progress-bar noise."""
-        # Progress bars use carriage returns; keep the last segment only.
-        line = raw.replace("\r", "\n").strip().splitlines()
-        line = line[-1].strip() if line else ""
-        if not line:
-            return None
-        # llama.cpp load progress: "... 42.3% 1.2/3.4 GB ..."
-        import re
-        if re.search(r"\d+(?:\.\d+)?%\s+[\d.]+\s*[KMG]?B", line):
-            return None
-        if re.fullmatch(r"[.\s|/\\#=\-]+", line):
-            return None
-        return line[:1000]
-
-    async def _read_stderr(self):
-        """Drain stderr (prevents pipe blocking) and mirror to Developer Logs."""
-        emitted = 0
-        last_level = ""
-        cap = 1200  # per-instance ceiling so a chatty engine can't flood the ring
-        try:
-            while self.process.returncode is None:
-                line = await self.process.stderr.readline()
-                if not line:
-                    break
-                decoded = line.decode("utf-8", errors="replace")
-                self._stderr_raw.append(decoded.rstrip())
-                cleaned = self._clean_engine_line(decoded)
-                if not cleaned:
-                    continue
-                logger.debug(f"[llama-server:{self.launch_config.port}] {cleaned}")
-                # print_timing lines become structured timing events / metrics
-                # instead of raw engine log noise.
-                if "print_timing" in cleaned:
-                    try:
-                        rec = self._parse_timing(cleaned)
-                    except Exception as e:  # noqa: BLE001
-                        logger.debug(f"timing parse error: {e}")
-                        continue
-                    if rec is not None:
-                        # The write is best-effort: a sqlite hiccup must never
-                        # stop this drain, because a full stderr pipe freezes
-                        # the engine mid-generation.
-                        try:
-                            await db.add_run_stat(rec)
-                        except Exception as e:  # noqa: BLE001
-                            logger.debug(f"run stat write failed: {e}")
-                    continue
-                if self.parse_memory_line(cleaned):
-                    continue
-                # Recorded, then left to follow its existing log path: at -lv 3
-                # this line is already echoed to Developer Logs, and the parse
-                # must not change what he sees there.
-                self.parse_cache_state_line(cleaned)
-                low = cleaned.lower()
-                m = self._RE_ENG_LINE.match(cleaned)
-                eng_level = m.group(1) if m else ""
-                eng_module = m.group(2) if m else None
-                eng_tag = m.group(3) if m else ""
-                if m:
-                    last_level = eng_level
-                # -lv 4 (needed for the allocation report above) also switches on
-                # libllama's whole INFO stream — tensor tables, metadata dumps,
-                # scheduler reserves. None of it appeared at the old default of 3,
-                # and it would bury the Developer Logs, so it stays in the debug
-                # file. Errors and warnings still pass.
-                if eng_level == "I" and (
-                    eng_module is None or eng_tag in _V4_ECHO_TAGS
-                ):
-                    continue
-                # llama.cpp tags every line it initiates with "<elapsed> <level> ",
-                # but a multi-line dump (chat-template example, sampler parameter
-                # block) prints its body lines untagged. Split out, those read as
-                # garbage. Other engines are untagged by nature, so a bare line is
-                # only a continuation when it follows a tagged INFO line — and even
-                # then a line that talks about failing is kept, because a crash
-                # trace from llama.cpp has no prefix of its own.
-                if (
-                    not m
-                    and self.launch_config.kind == "llama"
-                    and last_level == "I"
-                    and not any(k in low for k in _CRASH_KEYS)
-                ):
-                    continue
-                if emitted >= cap:
-                    continue
-                emitted += 1
-                # Benign, self-handled engine notices that fire on every load —
-                # surface them as info rather than scary warnings.
-                benign = (
-                    "embeddings enabled with n_batch",
-                    "setting n_batch = n_ubatch",
-                    "cors is set to allow all origins",
-                    "this can be a security risk (cross-origin",
-                    "more info: https://github.com/ggml-org/llama.cpp/pull/25655",
-                )
-                is_benign = any(k in low for k in benign)
-                if eng_level == "E" or any(
-                    k in low for k in ("error:", "fatal", "failed to", "aborted")
-                ):
-                    event_log.error("engine", cleaned, model=self.model.name)
-                elif is_benign:
-                    event_log.info("engine", cleaned, model=self.model.name)
-                elif eng_level == "W" or any(k in low for k in ("warn", "deprecat")):
-                    event_log.warning("engine", cleaned, model=self.model.name)
-                else:
-                    event_log.info("engine", cleaned, model=self.model.name)
-                if "model loaded" in low and not self.memory_summary_emitted:
-                    self.memory_summary_emitted = True
-                    line = self._memory_log_line()
-                    if line:
-                        event_log.info("engine", line, model=self.model.name)
-        except Exception as e:
-            logger.debug(f"stderr reader error: {e}")
-
-
-class LifecycleManager:
+class LifecycleManager(ProcessLaunchMixin):
     def __init__(self):
         self.instances: dict[str, ModelInstance] = {}
         self._used_ports: set[int] = set()
@@ -640,7 +143,8 @@ class LifecycleManager:
         concern from idleness and must run even when auto-unload is disabled
         (idle_unload_minutes == 0 returns immediately below).
         """
-        interval = 60.0  # check once a minute
+        interval = 15.0  # Ollama unloads on a seconds-precision timer; 15s keeps
+        # the 5-minute default close to its behaviour without a busy loop.
         while True:
             try:
                 await asyncio.sleep(interval)
@@ -669,11 +173,16 @@ class LifecycleManager:
                 inst = self.instances.get(name)
                 if not inst or inst.pinned:
                     continue
-                if inst.idle_minutes() >= limit:
+                # Per-request keep_alive wins over the server default; PINNED
+                # (negative keep_alive) means "no idle timeout at all".
+                per_instance = inst.idle_limit_minutes(limit)
+                if math.isinf(per_instance):
+                    continue
+                if inst.idle_minutes() >= per_instance:
                     mins = int(inst.idle_minutes())
                     logger.info(
                         f"Auto-unloading idle model {name} "
-                        f"(idle {mins}m >= {limit}m)"
+                        f"(idle {mins}m >= {per_instance:g}m)"
                     )
                     event_log.info(
                         "lifecycle",
@@ -1343,199 +852,6 @@ class LifecycleManager:
         except Exception as e:
             logger.error(f"Proxy error to {url}: {e}")
             return None
-
-    def _allocate_port(self) -> Optional[int]:
-        start = settings.port_range.start
-        end = settings.port_range.end
-        for port in range(start, end):
-            if port in self._used_ports:
-                continue
-            if self._is_port_free(port):
-                return port
-        return None
-
-    def _is_port_free(self, port: int) -> bool:
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                s.settimeout(0.1)
-                s.bind(("127.0.0.1", port))
-                return True
-        except OSError:
-            return False
-
-    def _build_env(self, launch_config: Optional[LaunchConfig] = None) -> dict:
-        env = os.environ.copy()
-        cuda_path = settings.cuda_path
-        if cuda_path:
-            cuda_bin = str(Path(cuda_path))
-            # Always prepend. The old `if cuda_bin not in path` guard was a
-            # substring test over the whole PATH string: it matched an existing
-            # entry with different casing or separators and then skipped the
-            # prepend entirely, so the CUDA DLLs stayed invisible to the engine
-            # and it silently fell back to CPU with "no usable GPU found".
-            # Prepending is idempotent in effect and cheap.
-            env["PATH"] = f"{cuda_bin}{os.pathsep}{env.get('PATH', '')}"
-        env["BONSAI_THINKING"] = "0"
-
-        # vLLM (Windows community wheel) specifics. Only applied to vLLM
-        # launches — the built-in binary/ternary llama engines get an
-        # untouched environment, so their behavior is never changed.
-        if launch_config is not None and launch_config.kind == "vllm":
-            # The engine log reader decodes these pipes as UTF-8
-            # (see _stream_output), but a Python child on a cp936 console
-            # writes GBK, so every Chinese engine line and every progress bar
-            # came through mojibake — and vLLM's APIServer raised
-            # UnicodeEncodeError inside its own logging. Same fix the d3 branch
-            # uses; unbuffered also keeps the GUI load progress live.
-            env.setdefault("PYTHONIOENCODING", "utf-8")
-            env.setdefault("PYTHONUNBUFFERED", "1")
-            # The wheel defaults to FlashInfer's top-p/top-k sampler, which
-            # JIT-compiles a CUDA extension with nvcc + MSVC (cl.exe) on the
-            # first run and aborts startup ("Cannot find compiler 'cl.exe'")
-            # when no MSVC toolchain is on PATH. Attention uses the prebuilt
-            # FlashAttention backend, and the PyTorch sampler is functionally
-            # equivalent for serving, so skip the FlashInfer sampler JIT.
-            env.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
-            # torch >= 2.10 turns AOT compile on by default. Its entry point
-            # does os.makedirs(VLLM_CACHE_ROOT/torch_compile_cache/...) from the
-            # EngineCore process, and on Windows that intermittently returns
-            # WinError 5 (the dir is being created/scanned elsewhere), which
-            # kills the engine mid-startup. The plain inductor cache still
-            # caches compiled graphs, so dropping AOT costs startup time only.
-            env.setdefault("VLLM_USE_AOT_COMPILE", "0")
-            # FlashInfer's JIT workspace defaults to ``%SystemDrive%\_fij``
-            # (C:\_fij). It must exist AND be writable at import time, and the
-            # long path can also exceed MAX_PATH. Put a flat ``_fij`` on the
-            # drive of the running workspace (D:) so it stays off C and the
-            # log file can never be locked by a system-drive install.
-            # vLLM's usage-telemetry file defaults to
-            # ``~/.config/vllm/usage_stats.json`` on C:. Both the APIServer and
-            # EngineCore append to it at the same moment, and the loser gets
-            # WinError 5 which aborts the engine. Opting out of telemetry kills
-            # that write entirely, and the config root moves to the workspace
-            # drive so anything else still written there stays off C.
-            env.setdefault("VLLM_NO_USAGE_STATS", "1")
-            env.setdefault("DO_NOT_TRACK", "1")
-            drive = os.path.splitdrive(os.getcwd())[0] or None
-            if drive:
-                vllm_cache = os.path.join(drive, os.sep, "_vllm_cache")
-                cache_dirs = [
-                    os.path.join(drive, os.sep, "_fij"),
-                    vllm_cache,
-                    os.path.join(vllm_cache, "inductor"),
-                    os.path.join(vllm_cache, "config"),
-                    # vllm/compilation/backends.py builds its torch.compile cache
-                    # under VLLM_CACHE_ROOT and mkdir's it from EngineCore; that
-                    # create intermittently comes back as WinError 5 on Windows,
-                    # which dynamo re-raises as BackendCompilerFailed and kills
-                    # the engine mid-startup. Pre-creating it here is the only
-                    # thing that avoids it — VLLM_USE_AOT_COMPILE=0 does not
-                    # cover this path (it only disables the AOT variant).
-                    os.path.join(vllm_cache, "torch_compile_cache"),
-                ]
-                env.setdefault("FLASHINFER_CACHE_DIR", cache_dirs[0])
-                # torch.compile / vLLM caches default to C:\Users\<user>\.cache\vllm.
-                # Keep them on the workspace drive so a near-full system drive
-                # cannot stall the first (uncached) compile.
-                env.setdefault("VLLM_CACHE_ROOT", vllm_cache)
-                env.setdefault("TORCHINDUCTOR_CACHE_DIR", cache_dirs[2])
-                env.setdefault("VLLM_CONFIG_ROOT", cache_dirs[3])
-                # vLLM spawns APIServer + EngineCore which import torch
-                # concurrently; two processes creating the same fresh path race
-                # on Windows and one gets WinError 5 (access denied) rather than
-                # the benign FileExistsError that exist_ok would absorb.
-                for d in cache_dirs:
-                    for attempt in range(3):
-                        try:
-                            os.makedirs(d, exist_ok=True)
-                            break
-                        except OSError as exc:
-                            if attempt == 2:
-                                logger.warning(
-                                    f"Could not pre-create vLLM cache dir {d}: {exc}"
-                                )
-                            else:
-                                time.sleep(0.2)
-            # Route any HuggingFace Hub lookups through the configured mirror.
-            hf_mirror = getattr(getattr(settings, "download", None), "hf_mirror", None)
-            if hf_mirror:
-                env.setdefault("HF_ENDPOINT", hf_mirror)
-
-        if launch_config is not None and launch_config.kind == "d3":
-            # d3_server.py is a plain Python process whose runtime prints
-            # progress bars and box-drawing banners. On a Chinese Windows
-            # console (cp936) that raises UnicodeEncodeError inside logging and
-            # the whole startup dies on a cosmetic print, so force UTF-8 and
-            # unbuffered output — the latter matters because the GUI shows the
-            # load progress live.
-            env.setdefault("PYTHONIOENCODING", "utf-8")
-            env.setdefault("PYTHONUNBUFFERED", "1")
-            drive = os.path.splitdrive(os.getcwd())[0] or None
-            if drive:
-                # Triton (used by flash-linear-attention's gated-deltanet
-                # kernels) caches under ~/.triton on the system drive; keep the
-                # build off a near-full C: like every other GPU engine here.
-                triton_cache = os.path.join(drive, os.sep, "_d3_cache", "triton")
-                try:
-                    os.makedirs(triton_cache, exist_ok=True)
-                    env.setdefault("TRITON_CACHE_DIR", triton_cache)
-                except OSError as exc:
-                    logger.warning(f"Could not pre-create d3 triton cache {triton_cache}: {exc}")
-            hf_mirror = getattr(getattr(settings, "download", None), "hf_mirror", None)
-            if hf_mirror:
-                env.setdefault("HF_ENDPOINT", hf_mirror)
-        return env
-
-    async def _wait_for_health(self, instance: ModelInstance) -> bool:
-        # Per-engine-slot configurable timeout (settings.engines.<slot>.startup_timeout)
-        slot = instance.launch_config.engine_slot
-        slot_cfg = getattr(settings.engines, slot, None)
-        if slot_cfg is not None:
-            timeout = int(slot_cfg.startup_timeout)
-        else:
-            # Discovered/custom engines (vLLM, ...): cold start includes model
-            # loading + torch.compile cache build + CUDA graph capture and can
-            # run well past 120s on the first load. This branch never applies
-            # to primary/ternary, which have slot configs.
-            timeout = 900
-        url = f"{instance.base_url}/health"
-        start = time.time()
-
-        while time.time() - start < timeout:
-            if instance.process.returncode is not None:
-                # stderr is continuously drained by the background reader task
-                return False
-
-            try:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(2.0)) as client:
-                    resp = await client.get(url)
-                    if resp.status_code == 200:
-                        return True
-            except Exception:
-                pass
-
-            await asyncio.sleep(0.5)
-
-        logger.error(f"Health check timed out after {timeout}s for port {instance.launch_config.port}")
-        return False
-
-    async def _read_d3_contract(self, instance: ModelInstance) -> None:
-        """Ask a d3 server what it can actually do (modalities and limits).
-
-        The package derives this from its own weights (vision tower present or
-        not, kernel availability), so reading it beats guessing from files, and
-        the GUI shows it instead of an empty chat box.
-        """
-        try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
-                resp = await client.get(f"{instance.base_url}/v1/models")
-                if resp.status_code != 200:
-                    return
-                models = (resp.json() or {}).get("models") or []
-                if models:
-                    instance.system_one = models[0]
-        except Exception as e:  # noqa: BLE001 - a missing contract is cosmetic
-            logger.debug(f"Could not read d3 contract: {e}")
 
     async def _kill_process(self, process: asyncio.subprocess.Process):
         if process.returncode is not None:

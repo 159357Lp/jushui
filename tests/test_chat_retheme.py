@@ -26,7 +26,22 @@ from lmloader.gui import styles
 from lmloader.gui.pages.chat import ChatPage, ConversationRow
 from lmloader.infra.chat_db import ChatDatabase
 
-CHAT_SOURCE = Path(inspect.getfile(chat_mod)).read_text(encoding="utf-8")
+def _page_sources() -> str:
+    """chat.py 拆分后，页面代码分布在 pages/chat*.py。
+
+    这一条判据盯的是「页面里有没有 retheme() 摸不到的 setStyleSheet」，所以必须
+    覆盖全部兄弟模块：只读 façade 会把搬走的渲染/输入区方法看成凭空消失，
+    绿灯就成了假绿。ConversationRow 也在其中。
+    """
+    pages = Path(inspect.getfile(chat_mod)).parent
+    return "\n\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted(pages.glob("chat*.py"))
+        if path.name != "__init__.py"
+    )
+
+
+CHAT_SOURCE = _page_sources()
 
 # Keep the harness pieces from the system-prompt suite rather than duplicating
 # them: same fake API, same stubbed worker/thread, same throwaway config.yaml.
@@ -262,7 +277,7 @@ REBUILT_BY_RETHEME = {
     "ChatPage._append_message_bubble": "inside rebuilt message rows",
     "ChatPage._append_assistant_message": "inside rebuilt message rows",
 }
-MACHINERY = {"ChatPage._bind_style", "ChatPage.retheme"}
+MACHINERY = {"ChatPage._bind_style", "ChatPage.retheme", "ChatPage.retheme_preview"}
 COLOURLESS = {"ChatPage._build_sidebar": "conv_list QSS carries no palette colour"}
 
 
@@ -275,7 +290,9 @@ def _unaccounted(source: str) -> list[str]:
         for fn in node.body:
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            who = f"{node.name}.{fn.name}"
+            # 搬进 Mixin 的方法仍然是页面自己的方法，白名单按 ChatPage.* 书写。
+            cls = "ChatPage" if node.name.endswith("Mixin") else node.name
+            who = f"{cls}.{fn.name}"
             styled = any(
                 isinstance(call, ast.Call)
                 and isinstance(call.func, ast.Attribute)
