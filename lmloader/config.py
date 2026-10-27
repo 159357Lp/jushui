@@ -170,6 +170,10 @@ class AppConfig(BaseModel):
     engines: EnginesConfig = EnginesConfig()
     engine_scan_dirs: list[str] = []
     custom_engines: list[dict] = []
+    # GGUF architecture -> custom engine name. Lets an architecture that
+    # postdates the bundled builds (e.g. "flint") run on a newer binary
+    # without moving every other model off its tuned primary.
+    arch_engines: dict[str, str] = {}
     cuda_path: str = "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.4/bin"
     port_range: PortRangeConfig = PortRangeConfig()
     download: DownloadConfig = DownloadConfig()
@@ -271,6 +275,10 @@ class Settings:
     @property
     def custom_engines(self) -> list[dict]:
         return self._config.custom_engines
+
+    @property
+    def arch_engines(self) -> dict[str, str]:
+        return self._config.arch_engines
 
     @property
     def database(self) -> DatabaseConfig:

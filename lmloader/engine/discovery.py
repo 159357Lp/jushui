@@ -157,3 +157,14 @@ def find_engine_by_kind(kind: str, discovered: list[dict] | None = None) -> dict
         if eng.get("kind") == kind:
             return eng
     return None
+
+
+def find_engine_by_name(name: str, discovered: list[dict] | None = None) -> dict | None:
+    """Pick a registered engine by its name (custom engines are named in config)."""
+    if not name:
+        return None
+    discovered = discovered if discovered is not None else discover_engines()
+    for eng in discovered:
+        if eng.get("name") == name:
+            return eng
+    return None

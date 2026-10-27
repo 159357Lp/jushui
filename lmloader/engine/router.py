@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 from lmloader.config import settings
-from lmloader.engine.discovery import find_engine_by_kind, find_engine_for_format
+from lmloader.engine.discovery import find_engine_by_kind, find_engine_by_name, find_engine_for_format
 from lmloader.engine.kinds import ENGINE_KINDS, format_of
 from lmloader.infra.database import ModelRecord
 from lmloader.infra.events import event_log
@@ -239,6 +239,27 @@ class EngineRouter:
                     "engine",
                     f"模型 {model.name} 声明决策类型 {decision_type}，"
                     f"当前引擎不认识它。请在设置里注册一个 'd3-gguf' 类型的自定义引擎。",
+                    model=model.name,
+                )
+            # Some architectures postdate every build shipped in engines/ —
+            # "flint" only landed upstream in b11803 — and the engine aborts
+            # with "unknown model architecture". ``arch_engines`` pins such an
+            # architecture to a newer custom engine so the other GGUF models
+            # keep running on the tuned primary binary.
+            arch = str(getattr(model, "architecture", "") or "").lower()
+            pinned = settings.arch_engines.get(arch) if arch else None
+            if pinned:
+                eng = find_engine_by_name(pinned)
+                if eng is not None:
+                    logger.info(
+                        f"Model {model.name} has architecture '{arch}', "
+                        f"pinned to engine '{eng['name']}'"
+                    )
+                    return eng["name"], "llama"
+                event_log.warning(
+                    "engine",
+                    f"模型 {model.name} 的架构 {arch} 被钉到引擎 {pinned}，"
+                    f"但该引擎未注册或二进制已不存在，已回退默认引擎。",
                     model=model.name,
                 )
             return self.select_engine_slot(model), "llama"
