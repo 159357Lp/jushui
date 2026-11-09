@@ -62,7 +62,10 @@ def _client_for(url: str, headers: Optional[dict]) -> httpx.Client:
     with _pool_lock:
         client = _pooled.get(key)
         if client is None:
-            client = httpx.Client(timeout=10.0)
+            # trust_env=False: loopback traffic must not consult proxy env vars —
+            # a NO_PROXY entry such as "[::1]" makes httpx.Client() itself raise
+            # InvalidURL (httpx 0.28.1), taking every GUI call down with it.
+            client = httpx.Client(timeout=10.0, trust_env=False)
             _pooled[key] = client
         return client
 
