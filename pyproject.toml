@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "lmloader"
 dynamic = ["version"]
 description = "Desktop model loader with multi-backend routing"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110.0",
@@ -35,3 +36,6 @@ version = { attr = "lmloader.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["lmloader*"]
+
+[tool.setuptools.package-data]
+lmloader = ["static/index.html", "gui/lmloader_icon.ico"]

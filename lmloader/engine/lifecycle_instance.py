@@ -43,6 +43,19 @@ def is_decision_model(model: ModelRecord, engine_kind: str) -> bool:
     return engine_kind == "d3" or router.is_decision_model(model)
 
 
+def is_resident_model(model: ModelRecord, engine_kind: str,
+                      run_cfg: Optional[dict]) -> bool:
+    """钉选（自动路径绝不卸载）的完整判据：决策模型 + 用户勾了「常驻」的模型。
+
+    只看 ``decision_type`` 这个 GGUF 键会把"身份"押在文件格式上：一只 0.5B 的路由
+    模型每次请求都要用，却因为没写那个键而被连坐卸载，而一只更大的临时对话模型
+    反而豁免。``resident`` 是运行配置里的一等标记，与架构、量化、包格式无关，
+    由人（或调用方）按角色勾选，解算器只负责把它当成不可让步的额度。
+    """
+    return is_decision_model(model, engine_kind) or bool(
+        (run_cfg or {}).get("resident"))
+
+
 class ModelInstance:
     def __init__(
         self,
@@ -71,9 +84,13 @@ class ModelInstance:
         # Last time this instance served a request; drives idle auto-unload.
         self.last_active_at = time.time()
         self._stderr_task: Optional[asyncio.Task] = None
+        self._stdout_task: Optional[asyncio.Task] = None
         # Bounded raw-stderr ring, only read when the engine dies at boot so a
         # rejected launch flag can be diagnosed instead of guessed at.
         self._stderr_raw: deque[str] = deque(maxlen=80)
+        # Same for stdout: some engines (Strata) report their startup there,
+        # and a reader that never drains it can block the engine on a full pipe.
+        self._stdout_raw: deque[str] = deque(maxlen=80)
         # slot -> latest timing metrics parsed from print_timing output
         self.latest_timing: dict[int, dict] = {}
         # (device, kind) -> the distinct allocations the engine printed for it,
@@ -141,10 +158,11 @@ class ModelInstance:
             # pin it, so the badge and the refusal can never disagree.
             "is_decision_model": is_decision_model(self.model, self.launch_config.kind),
             "pinned": self.pinned,
-            # Ollama-compatible residency: null = server default, otherwise the
-            # per-request keep_alive in seconds. /api/ps turns this into
-            # expires_at for clients that poll it.
-            "keep_alive_seconds": self.keep_alive_seconds,
+            # Ollama-compatible residency: null = server default, -1 = pinned
+            # (no idle timeout), otherwise the per-request keep_alive in seconds.
+            # inf 不在 JSON 里合法，序列化前必须转成 -1；/api/ps 按负数判常驻。
+            "keep_alive_seconds": (-1 if math.isinf(self.keep_alive_seconds or 0)
+                                   else self.keep_alive_seconds),
             "last_active_at": self.last_active_at,
             "system_one": self.system_one,
             "base_url": self.base_url,
@@ -408,9 +426,30 @@ class ModelInstance:
         return int(m.group(1)) if m else 0
 
     def start_stderr_reader(self):
-        """Start background task to read stderr and prevent blocking."""
+        """Start background tasks that drain both pipes and prevent blocking."""
         if self.process.stderr:
             self._stderr_task = asyncio.create_task(self._read_stderr())
+        if getattr(self.process, "stdout", None):
+            self._stdout_task = asyncio.create_task(self._read_stdout())
+
+    async def _read_stdout(self):
+        """Drain stdout; the engine protocol lives on stderr, so this is only
+        a safety valve (a full stdout pipe freezes the child mid-generation)."""
+        try:
+            while self.process.returncode is None:
+                line = await self.process.stdout.readline()
+                if not line:
+                    break
+                decoded = line.decode("utf-8", errors="replace").rstrip()
+                if not decoded:
+                    continue
+                self._stdout_raw.append(decoded)
+                logger.debug(
+                    f"[engine-stdout:{self.launch_config.port}] {decoded[:500]}"
+                )
+        except (AttributeError, ValueError):
+            # Streams closed by an unload/kill while the loop was waiting.
+            pass
 
     def take_stderr_tail(self, limit: int = 25) -> str:
         """Recent raw stderr lines, for diagnosing an engine that died at boot."""

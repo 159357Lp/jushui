@@ -1,12 +1,14 @@
 """Resource monitor routes."""
 
 import psutil
+import subprocess
 import time
 from pathlib import Path
 
 from fastapi import APIRouter
 
 from lmloader.infra.proc_util import no_window_kwargs
+from lmloader.logger import logger
 
 router = APIRouter()
 
@@ -169,9 +171,29 @@ def _get_cpu_freq() -> float:
         return 0.0
 
 
+# Cells nvidia-smi answers with words instead of numbers on cards/drivers that
+# refuse the reading. "[N/A]" is not an error — only a missing number.
+_GPU_UNREPORTED = {"", "n/a", "na", "not supported", "not available", "unknown"}
+
+
+def _gpu_number(raw: str) -> float | None:
+    """Parse one nvidia-smi csv cell into a float, or None when unreported.
+
+    Driver 621.14 began answering temperature.gpu with a decimal ("38.91");
+    the int() that used to live here raised, the blanket ``except Exception``
+    swallowed it, and the monitor page reported "no GPU" on a working card.
+    """
+    text = raw.strip().strip("[]").strip()
+    if text.lower() in _GPU_UNREPORTED:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
 def _get_gpu_info() -> dict:
-    """Try to get GPU info via nvidia-smi."""
-    import subprocess
+    """Per-device utilisation / VRAM / temperature via nvidia-smi."""
     try:
         result = subprocess.run(
             ["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
@@ -179,20 +201,33 @@ def _get_gpu_info() -> dict:
             capture_output=True, text=True, timeout=5,
             **no_window_kwargs(),
         )
-        if result.returncode == 0:
-            lines = result.stdout.strip().split("\n")
-            gpus = []
-            for line in lines:
-                parts = [p.strip() for p in line.split(",")]
-                if len(parts) >= 5:
-                    gpus.append({
-                        "name": parts[0],
-                        "utilization": float(parts[1]),
-                        "memory_used": int(parts[2]),
-                        "memory_total": int(parts[3]),
-                        "temperature": int(parts[4]),
-                    })
-            return {"available": True, "gpus": gpus}
-    except Exception:
-        pass
-    return {"available": False, "gpus": []}
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning(f"GPU 探测跑不起来 nvidia-smi：{type(exc).__name__}: {exc}")
+        return {"available": False, "gpus": []}
+    if result.returncode != 0:
+        logger.warning(
+            f"GPU 探测 nvidia-smi 退出码 {result.returncode}："
+            f"{(result.stderr or '').strip()[:200]}"
+        )
+        return {"available": False, "gpus": []}
+
+    gpus = []
+    for line in result.stdout.strip().splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 5:
+            continue
+        used = _gpu_number(parts[2])
+        total = _gpu_number(parts[3])
+        temp = _gpu_number(parts[4])
+        gpus.append({
+            "name": parts[0],
+            "utilization": _gpu_number(parts[1]),
+            "memory_used": int(used) if used is not None else None,
+            "memory_total": int(total) if total is not None else None,
+            "temperature": int(round(temp)) if temp is not None else None,
+        })
+    if not gpus and result.stdout.strip():
+        logger.warning(
+            f"GPU 探测有输出但一行都没解析出来：{result.stdout.strip()[:200]!r}"
+        )
+    return {"available": bool(gpus), "gpus": gpus}

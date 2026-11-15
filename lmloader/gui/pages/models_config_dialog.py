@@ -220,6 +220,13 @@ class ModelConfigDialog(QDialog):
 
         self._sync_batch_limits()
 
+        # 常驻：与决策模型同一条豁免路。路由小模型没有 decision_type 这个 GGUF
+        # 键，身份不能押在文件格式上，所以这里给一个按角色勾选的标记。
+        self.resident_chk = QCheckBox(tr("models.cfg_resident_text"))
+        self.resident_chk.setChecked(bool(cfg.get("resident")))
+        self.resident_chk.setToolTip(tr("models.cfg_resident_tip"))
+        form.addRow(tr("models.cfg_resident"), self.resident_chk)
+
         # state note
         note = QLabel(tr("models.cfg_saved_note") if self._saved else tr("models.cfg_unsaved_note"))
         note.setObjectName("subtitle")
@@ -296,6 +303,7 @@ class ModelConfigDialog(QDialog):
             "cache_type_v": self.kv_v_combo.currentData(),
             "batch_size": self.batch_spin.value(),
             "ubatch_size": self.ubatch_spin.value(),
+            "resident": self.resident_chk.isChecked(),
         }
         if self._supports_mtp and self.mtp_chk is not None:
             vals["mtp_enabled"] = self.mtp_chk.isChecked()

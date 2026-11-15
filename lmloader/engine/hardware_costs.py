@@ -30,6 +30,13 @@ TABLE_VERSION = 1
 # 走它，保证"装表"这一步本身不改变任何决策。
 #   vram_safety_fraction: 空闲显存要再打折，桌面/显示与瞬时波动都吃显存
 #     （笔记本共享显存场景实测 Windows 桌面本身就占一块）。
+#   vram_headroom_mb: 绝对头寸（MB），>0 时**取代** vram_safety_fraction 那条折扣，
+#     预算改成 `空闲 − 头寸 − prompt 缓存上限 − 引擎上下文 − 固定开销 − 超出的循环状态`。
+#     折扣是按空闲量比例收的保护费，可它要防的两件事都不随空闲长：prompt 缓存在
+#     卡上随对话分支持续累积、计算缓冲随 ctx/ubatch 长。实测（calib_rows.jsonl 六档
+#     同模型同参数阶梯）存活档越过空闲的最大越界 +55.7MB，唯一死档越界 +1325.6MB ——
+#     头寸该是个落在带内的绝对值，不是一句 8.96%。默认 0 = 这张卡没量过头寸，
+#     继续沿用折扣；未实测的卡因此一条决策都不变。
 #   base_overhead_mb: 计算缓冲 + 运行期固定开销；MTP 附加层已并入层均值，不重复计。
 #     注意这一项是按**某一只模型**量出来的，而它里面混着的循环状态（RS）是随模型
 #     几何与草稿深度变的：校准用的 35B-A3B 只用了 188.44 MiB，同一张卡上那只
@@ -51,6 +58,7 @@ TABLE_VERSION = 1
 GENERIC_HARDWARE_CLASS = "generic"
 GENERIC_COEFFICIENTS = {
     "vram_safety_fraction": 0.85,
+    "vram_headroom_mb": 0.0,
     "base_overhead_mb": 768.0,
     "fallback_tail_fraction": 0.12,
     "max_tail_fraction": 0.5,
@@ -103,6 +111,9 @@ class CostCoefficients:
     # base_overhead_mb 中已包含的循环状态（RS）字节；见模块注释。老行缺这项时按
     # 0 继承，规划器全额计价本模型的状态，宁可多扣。
     overhead_rs_mb: float = 0.0
+    # 绝对显存头寸；>0 时规划器用它取代 vram_safety_fraction 的比例折扣。
+    # 带默认值 = 没量过头寸的卡（含通用兜底）一律沿用折扣，行为不变。
+    vram_headroom_mb: float = 0.0
     # 哪张表算出来的账必须跟着进日志，否则事后无从判断是不是又用了兜底值。
     source: str = GENERIC_HARDWARE_CLASS
 
@@ -121,7 +132,8 @@ def _validate(coefficients: dict, context: str) -> dict:
     for key, floor in (("vram_safety_fraction", 0.0), ("fallback_tail_fraction", 0.0),
                        ("max_tail_fraction", 0.0), ("prewarm_ram_margin", 1.0),
                        ("base_overhead_mb", 0.0), ("paging_ceiling_fraction", 0.0),
-                       ("engine_context_mb", 0.0), ("overhead_rs_mb", 0.0)):
+                       ("engine_context_mb", 0.0), ("overhead_rs_mb", 0.0),
+                       ("vram_headroom_mb", 0.0)):
         value = coefficients[key]
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             raise HardwareCostError(f"{context}.{key} 不是数值")
@@ -136,6 +148,13 @@ def _validate(coefficients: dict, context: str) -> dict:
         raise HardwareCostError(
             f"{context}.engine_context_mb={checked['engine_context_mb']} 超过 4096MB："
             "单个引擎进程的 CUDA 上下文不可能这么大，这行是填错的")
+    # 头寸一旦超过 4GB，"绝对值"就又是一笔按空闲量比例收的保护费——那正是
+    # vram_headroom_mb 要替代的东西，不该由它换个名字重来一遍。
+    if checked["vram_headroom_mb"] > 4096.0:
+        raise HardwareCostError(
+            f"{context}.vram_headroom_mb={checked['vram_headroom_mb']} 超过 4096MB："
+            "显存头寸是量出来的绝对值（实测存活档越界不超过 55.7MB），不可能要好几个 G；"
+            "想给运行期累积留地方请去设 --cache-ram 的上限，别把头寸填成折扣的替身")
     if checked["overhead_rs_mb"] > checked["base_overhead_mb"]:
         raise HardwareCostError(
             f"{context}.overhead_rs_mb={checked['overhead_rs_mb']} 超过固定开销总量 "

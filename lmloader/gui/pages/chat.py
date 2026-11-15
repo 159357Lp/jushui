@@ -676,7 +676,6 @@ class ChatPage(
                 _run_async_in_thread(lambda: chat_db.update_conversation_title(conv["db_id"], conv["title"]))
 
         self.input_box.clear()
-        self._render_messages()
 
         if conv.get("db_id") is not None and self._db_ready:
             _run_async_in_thread(lambda: chat_db.add_message(conv["db_id"], "user", text))
@@ -713,7 +712,9 @@ class ChatPage(
         conv["messages"].append({"role": "assistant", "content": "", "_model": model_name})
         self._stream_render_timer.start()
         self._stats_timer.start()
-        self._render_messages()
+        # Append-only: a full rebuild here destroyed every earlier bubble and
+        # the replacements only painted a turn later — the blank frame.
+        self._append_new_message_rows(conv)
 
         # Bound-method callbacks: queued to the main thread (AutoConnection).
         self._stream_worker.token_received.connect(self._on_stream_token)

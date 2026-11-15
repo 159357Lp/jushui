@@ -1,7 +1,7 @@
 """Model lifecycle — spawn and manage llama-server processes.
 
 模块拆分后的分层（本模块是 façade，旧 import 路径全部保留）：
-  * ``lifecycle_instance.py``  ModelInstance 与 is_decision_model
+  * ``lifecycle_instance.py``  ModelInstance、is_decision_model、is_resident_model
   * ``proc_launch.py``         ProcessLaunchMixin：端口/环境/健康检查/d3 契约
 留在本模块的是进程管理本身（load/unload/watchdog/reap/proxy）与
 ``_get_run_config_sync`` / ``_host_free_snapshot``。测试 monkeypatch 的
@@ -22,11 +22,13 @@ from lmloader.config import settings
 from lmloader.engine.lifecycle_instance import (  # noqa: F401
     ModelInstance,
     is_decision_model,
+    is_resident_model,
 )
 from lmloader.engine.proc_launch import ProcessLaunchMixin
 from lmloader.engine.registry import engine_registry
 from lmloader.engine.router import router
 from lmloader.infra.database import ModelRecord, db
+from lmloader.infra.http_pool import get_client
 from lmloader.engine import run_stats
 from lmloader.infra.events import event_log
 from lmloader.infra.proc_util import (
@@ -166,6 +168,9 @@ class LifecycleManager(ProcessLaunchMixin):
         A decision model sits idle between /v1/systemone calls by design —
         evicting it would punish exactly the workloads that keep it resident
         for snappy decisions (d3 cold start runs Python + triton compile).
+        Anything the operator marked 常驻 (resident) is in the same class:
+        a router answers in milliseconds and is needed by every turn, so a
+        30-minute idle window must not cost a reload.
         """
         async with self._lock:
             names = list(self.instances.keys())
@@ -216,7 +221,7 @@ class LifecycleManager(ProcessLaunchMixin):
         except OSError:
             return 0.0
 
-    async def _make_room_for(self, model: ModelRecord) -> None:
+    async def _make_room_for(self, model: ModelRecord) -> Optional[bool]:
         """Settle every resident engine under the card's non-paging ceiling.
 
         nvidia-smi's *free* only stops the next load from overflowing; it never
@@ -225,13 +230,18 @@ class LifecycleManager(ProcessLaunchMixin):
         reloads whichever incumbent must yield. Pinned decision models and
         non-MoE models are rigid — only a MoE has an elastic tier to give up.
 
+        Returns the ledger's verdict on coexistence, which ``load_model`` needs
+        to decide whether a switch must evict anything at all: True = 这只和在场
+        的都能同时常驻，False = 账本判不可行，None = 没有账本（没跑成、planner
+        量不到几何、或正被上一次解算占着）。None 一律退回旧语义。
+
         Deliberately outside self._lock: yielding reloads take the same lock,
         and the one-shot tier it records is read back by the load below.
         """
         if self._coexistence_busy or not self.instances:
-            return
+            return None
         if model.name in self.instances:
-            return
+            return None
         self._coexistence_busy = True
         try:
             from lmloader.engine import offload_planner
@@ -252,12 +262,13 @@ class LifecycleManager(ProcessLaunchMixin):
                     "resident_mb": await self._measured_vram_mb(name),
                     "vision_mb": self._vision_mb(instance.launch_config.mmproj_path),
                 })
+            new_cfg = await _get_run_config_sync(model.name) or {}
             entries.append({
                 "model": model,
-                "cfg": await _get_run_config_sync(model.name) or {},
-                # 新来的这只若是决策模型要算 rigid；d3 包一定是 dense，
-                # 所以这里只看 GGUF 的 decision_type 就够（不必先探测引擎）。
-                "pinned": bool(router.is_decision_model(model)),
+                "cfg": new_cfg,
+                # 新来的这只若是决策模型或勾了常驻要算 rigid；d3 包一定是 dense，
+                # 所以 GGUF 那一路只看 decision_type 就够（不必先探测引擎）。
+                "pinned": is_resident_model(model, "", new_cfg),
                 "resident_mb": None,
                 # 按"会挂视觉"预扣：真挂了才准，纯文本请求则多留了一小块，
                 # 方向是保守的——宁可少塞一点都不让整卡进分页区。
@@ -266,12 +277,12 @@ class LifecycleManager(ProcessLaunchMixin):
             probe = await asyncio.to_thread(
                 offload_planner.plan_coexistence_for_models, entries)
             if probe is None:
-                return
+                return None
             if not probe.feasible:
                 # 只报账不拦门：拒绝加载会让"看看能不能塞下"变成一次失败，
                 # 而越界真正付出的代价是掉速，不是崩。
                 event_log.warning("coexist", probe.reason, model=model.name)
-                return
+                return False
             event_log.info("coexist", probe.reason, model=model.name)
 
             newcomer = probe.plans.get(model.name)
@@ -311,9 +322,11 @@ class LifecycleManager(ProcessLaunchMixin):
                 if not await self.load_model(instance.model, keep_previous=True):
                     event_log.error(
                         "coexist", f"{name} 让位后重载失败，请手动检查", model=name)
+            return True
         except Exception as e:  # noqa: BLE001
             # 共存账本失灵绝不能拖垮一次加载：退回原有语义，只留一行日志。
             logger.warning(f"coexistence planning failed for {model.name}: {e}")
+            return None
         finally:
             self._coexistence_busy = False
 
@@ -330,7 +343,7 @@ class LifecycleManager(ProcessLaunchMixin):
           True -> force mounting a vision encoder (if found);
           False -> load WITHOUT a vision encoder (text-only).
         """
-        await self._make_room_for(model)
+        fits = await self._make_room_for(model)
         async with self._lock:
             if model.name in self.instances:
                 logger.warning(f"Model already loaded: {model.name}")
@@ -349,7 +362,17 @@ class LifecycleManager(ProcessLaunchMixin):
                 return False
 
             if not keep_previous and settings.router.auto_unload_on_switch:
-                await self._unload_all_locked(keep_pinned=True)
+                # 账本说装得下，就连坐一个都不卸：判据是显存事实，不是模型身份。
+                # 只有账本判不可行、或压根没解算出来时，才退回"切换即清场"。
+                if fits is not True:
+                    await self._unload_all_locked(keep_pinned=True)
+                else:
+                    event_log.info(
+                        "lifecycle",
+                        f"共存账本判定 {model.name} 与在场模型装得下，"
+                        f"本次加载不卸载任何模型",
+                        model=model.name,
+                    )
 
             # Fail fast with a clear message when the weights file is gone
             # (e.g. Ollama was uninstalled, taking its blob store with it).
@@ -477,7 +500,7 @@ class LifecycleManager(ProcessLaunchMixin):
 
             instance = ModelInstance(
                 model, process, launch_config,
-                pinned=is_decision_model(model, engine_kind),
+                pinned=is_resident_model(model, engine_kind, run_config),
             )
             # Snapshot the launch environment before self.instances gains this
             # entry: co_resident must be "who else was on the card", not myself.
@@ -514,7 +537,7 @@ class LifecycleManager(ProcessLaunchMixin):
                     )
                 pinned_names = [n for n, i in self.instances.items() if i.pinned]
                 hint = (
-                    f"。注意：钉选的决策模型 {'、'.join(pinned_names)} 正占用显存且不会自动卸载，"
+                    f"。注意：钉选的常驻模型 {'、'.join(pinned_names)} 正占用显存且不会自动卸载，"
                     f"如需空间请手动卸载后重试"
                     if pinned_names and (model.size or 0) / (1024 ** 3) > 8 else ""
                 )
@@ -545,6 +568,10 @@ class LifecycleManager(ProcessLaunchMixin):
             if launch_config.kind == "d3":
                 modalities = "/".join((instance.system_one or {}).get("modalities") or [])
                 vision_part = f"，决策模型（模态：{modalities or 'text'}，走 /v1/systemone）"
+            if launch_config.kind == "strata":
+                # Context, quantisation and vision live in the model's Strata
+                # run config; blaming "纯文本模式" here would be a false claim.
+                vision_part = "，参数与视觉由 Strata 运行配置决定"
             if instance.pinned:
                 vision_part += "，已钉选：模型切换与闲置均不自动卸载"
             # 加载这一笔到底吃掉了多少机器资源，当场写在日志里：下一次 bad allocation
@@ -614,16 +641,17 @@ class LifecycleManager(ProcessLaunchMixin):
     async def _graceful_shutdown(self, instance: ModelInstance):
         """Try graceful shutdown via /shutdown endpoint, then force kill."""
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
-                resp = await client.post(f"{instance.base_url}/shutdown")
-                if resp.status_code in (200, 204):
-                    logger.info(f"Graceful shutdown requested for {instance.model.name}")
-                    # Wait for process to exit
-                    try:
-                        await asyncio.wait_for(instance.process.wait(), timeout=10.0)
-                        return
-                    except asyncio.TimeoutError:
-                        logger.warning("Graceful shutdown timed out, force killing")
+            client = get_client()
+            resp = await client.post(f"{instance.base_url}/shutdown",
+                                     timeout=httpx.Timeout(5.0))
+            if resp.status_code in (200, 204):
+                logger.info(f"Graceful shutdown requested for {instance.model.name}")
+                # Wait for process to exit
+                try:
+                    await asyncio.wait_for(instance.process.wait(), timeout=10.0)
+                    return
+                except asyncio.TimeoutError:
+                    logger.warning("Graceful shutdown timed out, force killing")
         except Exception as e:
             logger.debug(f"Graceful shutdown failed: {e}")
 
@@ -683,8 +711,12 @@ class LifecycleManager(ProcessLaunchMixin):
         failed: list[str] = []
         for name in names:
             inst = self.instances.get(name)
-            if keep_pinned and inst is not None and inst.pinned:
-                logger.info(f"Keeping pinned decision model {name} resident through switch")
+            # 负 keep_alive（存成 inf）= 常驻：自动切换/加载连坐不卸载，
+            # 与钉选同豁免；显式卸载和退出清理（keep_pinned=False）照常。
+            if keep_pinned and inst is not None and (
+                    inst.pinned or math.isinf(inst.keep_alive_seconds or 0)):
+                logger.info(f"Keeping resident model {name} through switch "
+                            f"(pinned={inst.pinned})")
                 continue
             # One model failing to unload must not strand the rest. Previously a
             # single exception here aborted the whole loop, leaving every
@@ -717,7 +749,11 @@ class LifecycleManager(ProcessLaunchMixin):
         keep_previous: bool = False,
     ) -> bool:
         if not keep_previous:
-            await self.unload_all(keep_pinned=True)
+            # 切换也要先问账本，否则同一对模型走 /api/models/switch 还是会被清场
+            # ——两条入口必须给同一个答案。这里多解算一次（load_model 里面还会
+            # 再来一次）：第二次看到的是让步后的状态，落在容差内不会重复重载。
+            if await self._make_room_for(target_model) is not True:
+                await self.unload_all(keep_pinned=True)
         return await self.load_model(target_model, keep_previous=keep_previous)
 
     async def _reap_dead_instances(self) -> list[str]:
@@ -840,15 +876,18 @@ class LifecycleManager(ProcessLaunchMixin):
 
         url = f"{instance.base_url}{path}"
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(timeout)) as client:
-                if method.upper() == "GET":
-                    return await client.get(url)
-                elif method.upper() == "POST":
-                    return await client.post(url, json=json_data)
-                elif method.upper() == "DELETE":
-                    return await client.delete(url)
-                else:
-                    return None
+            # 共享连接池：按请求新建 httpx.AsyncClient 会白付三份 SSLContext
+            # 的 CA 加载（Windows 上 ~450ms），而引擎是明文 127.0.0.1。
+            client = get_client()
+            per_request = httpx.Timeout(timeout)
+            if method.upper() == "GET":
+                return await client.get(url, timeout=per_request)
+            elif method.upper() == "POST":
+                return await client.post(url, json=json_data, timeout=per_request)
+            elif method.upper() == "DELETE":
+                return await client.delete(url, timeout=per_request)
+            else:
+                return None
         except Exception as e:
             logger.error(f"Proxy error to {url}: {e}")
             return None

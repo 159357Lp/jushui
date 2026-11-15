@@ -39,9 +39,63 @@ class OffloadPlan:
     predicted_vram_mb: float = 0.0   # 本档预计常驻（权重＋满额 KV，不含引擎缓冲）
     rs_full_mb: float = 0.0    # 本模型循环状态总量（含草稿深度倍数）；0=不适用或未知
     rs_charged_mb: float = 0.0  # 实际从预算里扣除的超出代价系数行的那部分
+    # 非空 = 这一档在内存侧根本不成立，调用方不该 spawn。只有稠密模型会被判：
+    # 稠密每个 token 过一遍全部权重，留在 CPU 侧的部分一旦超出空闲内存，
+    # 就等于每 token 从盘上重读差额 —— 那不是"分层到盘"，那是跑不动。
+    infeasible: str = ""
 
     def as_dict(self) -> dict:
         return self.__dict__.copy()
+
+
+class ModelInfeasibleError(Exception):
+    """这只模型在这台机器上没有能跑的档位；消息本身就是给用户看的账目。"""
+
+
+# 引擎不接 --cache-ram 时自带的那个体量。2026-10-21 14:39 那次塌陷就是它：
+# 日志里 `cache state: 6 prompts, 4754.323 MiB (limits: 8192.000 MiB, 16128 tokens)`
+# —— 卡上空闲只剩 136MB，而 prompt 缓存还留着 8192MB 的额度可以长。
+ENGINE_DEFAULT_CACHE_RAM_MB = 8192.0
+
+
+def cache_ram_reserve_mb(cfg: dict) -> float:
+    """这一趟加载之后还会在卡上长的那块地方——prompt 缓存的上限。
+
+    它必须从预算里扣掉：加载那一瞬间"装得下"不代表聊着聊着还装得下。
+    设了上限就按上限扣（填 0 = 缓存关掉，一分不扣），没设就是引擎默认的 8192MB。
+    """
+    raw = cfg.get("cache_ram_mb")
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return ENGINE_DEFAULT_CACHE_RAM_MB
+    return ENGINE_DEFAULT_CACHE_RAM_MB if value < 0 else value
+
+
+def vram_budget_mb(free_vram_mb: float, cost: CostCoefficients,
+                   rs_charged: float, cache_ram_mb_value: float):
+    """本次加载真正能占用的显存，以及一句能进日志的账目分解。
+
+    系数行带了实测头寸（vram_headroom_mb > 0）才走绝对值那条式子；其余卡——
+    包括通用兜底——沿用比例折扣，一条决策都不改。折扣要防的东西其实都不随空闲
+    显存长：prompt 缓存按 --cache-ram 的额度在卡上继续吃，引擎自己的 CUDA 上下文
+    每进程一份。逐笔扣明之后，实测 5080 在同一条六档阶梯上把 -ngl 从 62/58 提到
+    64/59，两头都仍落在实测存活档之内（16k 最高存活 66、64k 最高存活 60），
+    没碰到 64k 那个 502 的死档。
+    """
+    if cost.vram_headroom_mb > 0:
+        budget = (free_vram_mb - cost.vram_headroom_mb - cache_ram_mb_value
+                  - cost.engine_context_mb - cost.base_overhead_mb - rs_charged)
+        split = (f"空闲显存 {free_vram_mb:.0f}MB − 实测头寸 {cost.vram_headroom_mb:.0f}MB"
+                 f" − prompt 缓存上限 {cache_ram_mb_value:.0f}MB"
+                 f" − 引擎上下文 {cost.engine_context_mb:.0f}MB"
+                 f" − 固定开销 {cost.base_overhead_mb:.0f}MB")
+    else:
+        budget = (free_vram_mb * cost.vram_safety_fraction
+                  - cost.base_overhead_mb - rs_charged)
+        split = (f"空闲显存 {free_vram_mb:.0f}MB×{cost.vram_safety_fraction:.2f}"
+                 f" − 固定开销 {cost.base_overhead_mb:.0f}MB")
+    return budget, split
 
 
 def plan_offload(
@@ -147,7 +201,8 @@ def plan_offload(
     else:
         rs_note = f"循环状态 {rs_full:.0f}MB 已由系数行的 {cost.overhead_rs_mb:.0f}MB 覆盖"
 
-    budget_mb = free_vram_mb * cost.vram_safety_fraction - cost.base_overhead_mb - rs_charged
+    cache_reserve_mb = cache_ram_reserve_mb(cfg)
+    budget_mb, budget_split = vram_budget_mb(free_vram_mb, cost, rs_charged, cache_reserve_mb)
 
     moe = _moe_branch(meta, size_mb, budget_mb, kv_full_mb)
     if moe:
@@ -162,8 +217,7 @@ def plan_offload(
             moe["cpu_moe_layers"] and free_ram_mb
             and free_ram_mb >= size_mb * cost.prewarm_ram_margin)
         reason = (
-            f"MoE 专家分层：空闲显存 {free_vram_mb:.0f}MB×{cost.vram_safety_fraction:.2f}−"
-            f"固定开销 {cost.base_overhead_mb:.0f}MB − {rs_note} → 预算 {budget_mb:.0f}MB"
+            f"MoE 专家分层：{budget_split} − {rs_note} → 预算 {budget_mb:.0f}MB"
             f"（系数来源：{cost.source}）；"
             f"权重 {size_mb:.0f}MB 中专家 {moe['expert_mb']:.0f}MB"
             f"（{moe['expert_count']} 选 {moe['expert_used']}，每层 {moe['per_layer_mb']:.0f}MB），"
@@ -220,9 +274,26 @@ def plan_offload(
     if disk > 0 and free_ram_mb and free_ram_mb >= size_mb * cost.prewarm_ram_margin:
         prewarm = True
 
+    # 稠密模型的内存侧硬门：留在 CPU 侧的权重必须装得进空闲内存。MoE 的正常档
+    # 在上面已经 return，天然不进这里——它每个 token 只碰被路由到的那几层专家，
+    # 留在盘上的部分是"按需缺页"；稠密模型每个 token 过一遍全部权重，留在盘上的
+    # 部分是"每 token 重读"，超出空闲内存的那一截就是每秒都要付的账。
+    # （MoE 只有在注意力+KV 都放不下时才退到这条通用解，那时它同样没有弹性档。）
+    infeasible = ""
+    cpu_side_mb = tail_mb + disk * avg_layer_mb
+    if disk > 0 and free_ram_mb and free_ram_mb > 0 and cpu_side_mb > free_ram_mb:
+        infeasible = (
+            f"这只模型在这台机器上没有能跑的档位：{layers_total} 层稠密权重共 "
+            f"{size_mb / 1024:.1f}GB，显存预算 {max(budget_mb, 0):.0f}MB 只容得下 "
+            f"{ngl_out} 层，剩下 {disk} 层加 embedding/output 约 {cpu_side_mb / 1024:.1f}GB "
+            f"要留在内存，而加载前空闲内存只有 {free_ram_mb / 1024:.1f}GB。放不下的那 "
+            f"{(cpu_side_mb - free_ram_mb) / 1024:.1f}GB 稠密模型每个 token 都要从盘上"
+            f"重读一遍，不是慢一点，是跑不动。想强行试跑就在模型的齿轮里取消勾选"
+            f"「自动分层」、手填一个 -ngl（那只存过配置的模型仍按配置逐字执行）。"
+        )
+
     reason = (
-        f"自动分层：空闲显存 {free_vram_mb:.0f}MB×{cost.vram_safety_fraction:.2f}−"
-        f"固定开销 {cost.base_overhead_mb:.0f}MB − {rs_note} → 预算 {max(budget_mb, 0):.0f}MB"
+        f"自动分层：{budget_split} − {rs_note} → 预算 {max(budget_mb, 0):.0f}MB"
         f"（系数来源：{cost.source}）；"
         f"重尾预留 {tail_mb:.0f}MB（{tail_src}），"
         f"单层均 {avg_layer_mb:.0f}MB，满额 KV {kv_full_mb:.0f}MB（ctx {ctx}×{parallel} 槽，{kv_src}），"
@@ -238,4 +309,5 @@ def plan_offload(
         reason=reason,
         predicted_vram_mb=round(predicted_mb, 1),
         rs_full_mb=round(rs_full or 0.0, 1), rs_charged_mb=round(rs_charged, 1),
+        infeasible=infeasible,
     )

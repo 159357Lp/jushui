@@ -78,6 +78,30 @@ def test_embeddings_flag_only_on_embedding_models(router, monkeypatch):
     assert "--embeddings" in router.build_launch_config(embed, 8100).args
 
 
+def test_jinja_flag_only_when_requested(router, monkeypatch):
+    monkeypatch.setattr(router, "resolve_engine", lambda m: ("primary", "llama"))
+    model = _make_record("zhishu-router.gguf", "qwen2")
+    # 默认关：普通聊天模型不受影响。
+    assert "--jinja" not in router.build_launch_config(model, 8100).args
+    assert "--jinja" not in router.build_launch_config(
+        model, 8100, run_config={"jinja": False}).args
+    # 路由小模型显式开启后才套 GGUF 内嵌模板。
+    args = router.build_launch_config(model, 8100, run_config={"jinja": True}).args
+    assert "--jinja" in args
+
+
+def test_run_config_sampling_overrides(router, monkeypatch):
+    monkeypatch.setattr(router, "resolve_engine", lambda m: ("primary", "llama"))
+    model = _make_record("zhishu-router.gguf", "qwen2")
+    raw = router.build_launch_config(
+        model, 8100, run_config={"repeat_penalty": 1.0, "dry_multiplier": 0.0}).args
+    assert "--repeat-penalty" not in raw
+    assert "--dry-multiplier" not in raw
+    pen = router.build_launch_config(
+        model, 8100, run_config={"repeat_penalty": 1.3}).args
+    assert pen[pen.index("--repeat-penalty") + 1] == "1.3"
+
+
 @pytest.mark.parametrize("name,expect", [
     ("Ternary-Bonsai-2-27B.gguf", True),
     ("Binary-Bonsai-2-27B-Q4_0.gguf", True),

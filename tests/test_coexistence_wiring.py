@@ -243,6 +243,67 @@ def test_newcomer_tier_is_recorded_not_persisted(monkeypatch):
     assert calls["save"] == [], calls["save"]          # 新模型的配置一个字节不动
 
 
+# ---------- 账本结论要交还给加载路径（三态） ----------
+
+def _verdict_plan(feasible):
+    return SimpleNamespace(feasible=feasible, reason="账本结论", plans={},
+                           footprints={}, reload_names=[])
+
+
+def test_make_room_returns_the_ledger_verdict(monkeypatch):
+    """load_model 靠这个返回值决定连坐卸不卸：可行/不可行/没账本必须分得开。
+
+    三态混成一个布尔（比如不可行也报 True）就等于"永远不卸载"，新模型只能
+    挤进分页区；反过来全报 False 就是回到"每次加载都清场"的老毛病。
+    """
+    mgr, _ = build_mgr(monkeypatch)
+    rec = fake_record("d3", D3_META, 3535.8)
+    monkeypatch.setattr(op, "plan_coexistence_for_models",
+                        lambda entries: _verdict_plan(True))
+    assert run(mgr._make_room_for(rec)) is True
+    monkeypatch.setattr(op, "plan_coexistence_for_models",
+                        lambda entries: _verdict_plan(False))
+    assert run(mgr._make_room_for(rec)) is False
+    monkeypatch.setattr(op, "plan_coexistence_for_models", lambda entries: None)
+    assert run(mgr._make_room_for(rec)) is None
+
+
+def test_make_room_returns_none_when_the_planner_crashes(monkeypatch):
+    """反向对照：解算抛错时不能谎报"装得下"，必须退回旧语义（None）。"""
+    mgr, _ = build_mgr(monkeypatch)
+
+    def explode(entries):
+        raise RuntimeError("nvidia-smi 挂了")
+
+    monkeypatch.setattr(op, "plan_coexistence_for_models", explode)
+    assert run(mgr._make_room_for(fake_record("d3", D3_META, 3535.8))) is None
+
+
+def test_resident_flag_makes_a_plain_router_rigid_in_the_ledger(monkeypatch):
+    """勾了常驻的路由模型进账本必须是 rigid：放不下时让别的模型退层，不是它走。
+
+    反向对照同测：没勾的普通模型不能也 rigid，否则账本会把谁都当成不可让步，
+    弹性档消失，共存解算退化成"要么全塞下要么拒绝"。
+    """
+    mgr, _ = build_mgr(monkeypatch)
+    seen = {}
+    monkeypatch.setattr(op, "plan_coexistence_for_models",
+                        lambda entries: seen.setdefault("e", entries) or None)
+    base_get = lifecycle_module._get_run_config_sync
+
+    async def fake_get(name):
+        cfg = await base_get(name)
+        return {**(cfg or {}), "resident": name == "router"}
+
+    monkeypatch.setattr(lifecycle_module, "_get_run_config_sync", fake_get)
+    meta = {k: v for k, v in D3_META.items() if k != "decision_type"}
+    run(mgr.load_model(fake_record("router", meta, 500.0), keep_previous=True))
+    assert seen["e"][1]["pinned"] is True, seen["e"][1]
+    seen.clear()
+    run(mgr.load_model(fake_record("plain", meta, 500.0), keep_previous=True))
+    assert seen["e"][1]["pinned"] is False, seen["e"][1]
+
+
 def test_launch_args_carry_the_joint_tier(monkeypatch):
     """账本给的 --n-cpu-moe 必须真的出现在命令行里，否则只是日志。"""
     from lmloader.engine import router

@@ -155,6 +155,73 @@ class ChatMessageViewMixin:
             return out
         return "" if content is None else str(content)
 
+    @staticmethod
+    def _renderable_indices(conv: dict) -> list[int]:
+        """Transcript rows are only drawn for user/assistant turns; the index
+        list is what keeps ``_message_rows`` position aligned with the message
+        list when a role is skipped."""
+        return [
+            idx for idx, msg in enumerate(conv["messages"])
+            if msg["role"] in ("user", "assistant")
+        ]
+
+    def _append_message_row_for(self, conv: dict, msg_idx: int):
+        """Draw exactly one message, the same way ``_render_messages`` does."""
+        msg = conv["messages"][msg_idx]
+        content = self._content_to_text(msg["content"])
+        last_idx = len(conv["messages"]) - 1
+        if msg["role"] == "user":
+            self._append_message_bubble(
+                tr("chat.you"), content, c("accent_surface"), c("accent")
+            )
+        elif msg["role"] == "assistant":
+            reasoning = msg.get("_reasoning")
+            shown = content
+            if not shown and reasoning:
+                shown = tr("chat.thinking")
+            is_open = msg.get("_reasoning_open", False) or (
+                bool(reasoning) and self._is_streaming and msg_idx == last_idx
+            )
+            self._append_assistant_message(
+                msg.get("_model") or conv.get("model_name") or tr("chat.assistant"),
+                shown, reasoning, msg_idx, is_open,
+                footer=msg.get("_stats", ""),
+            )
+
+    def _append_new_message_rows(self, conv: dict):
+        """Draw only the messages that have no row yet.
+
+        A full ``_render_messages()`` on send destroys every bubble, and the
+        replacements only reach the screen on the next event-loop turn — which
+        is the one-frame-blank transcript measured by
+        ``_pydiag/send_flash_probe.py``. Appending keeps the existing pixels.
+        Anything the append can't line up (different conversation on screen,
+        messages removed) falls back to the full rebuild.
+        """
+        shown = (
+            self.current_conv_id is not None
+            and self.current_conv_id < len(self.conversations)
+            and self.conversations[self.current_conv_id] is conv
+        )
+        indices = self._renderable_indices(conv)
+        if not shown or self._rendered_conv is not conv or len(self._message_rows) > len(indices):
+            self._render_messages()
+            return
+        for msg_idx in indices[len(self._message_rows):]:
+            self._append_message_row_for(conv, msg_idx)
+        self.chat_messages.adjustSize()
+        self._scroll_to_bottom()
+
+    def _insert_message_row(self, row: QWidget):
+        """Rows go before the trailing stretch; ``addWidget`` would park them
+        underneath it, where the scroll area never shows them."""
+        layout = self.chat_messages_layout
+        last = layout.itemAt(layout.count() - 1) if layout.count() else None
+        if last is not None and last.spacerItem() is not None:
+            layout.insertWidget(layout.count() - 1, row)
+        else:
+            layout.addWidget(row)
+
     def _render_messages(self, preserve_scroll: bool = False):
         scrollbar = self.chat_scroll.verticalScrollBar()
         scroll_position = scrollbar.value()
@@ -164,25 +231,8 @@ class ChatMessageViewMixin:
             self.chat_messages_layout.addStretch(1)
             return
         conv = self.conversations[self.current_conv_id]
-        last_idx = len(conv["messages"]) - 1
-        for msg_idx, msg in enumerate(conv["messages"]):
-            role = msg["role"]
-            content = self._content_to_text(msg["content"])
-            if role == "user":
-                self._append_message_bubble(tr("chat.you"), content, c("accent_surface"), c("accent"))
-            elif role == "assistant":
-                reasoning = msg.get("_reasoning")
-                shown = content
-                if not shown and reasoning:
-                    shown = tr("chat.thinking")
-                is_open = msg.get("_reasoning_open", False) or (
-                    bool(reasoning) and self._is_streaming and msg_idx == last_idx
-                )
-                self._append_assistant_message(
-                    msg.get("_model") or conv.get("model_name") or tr("chat.assistant"),
-                    shown, reasoning, msg_idx, is_open,
-                    footer=msg.get("_stats", ""),
-                )
+        for msg_idx in self._renderable_indices(conv):
+            self._append_message_row_for(conv, msg_idx)
         self._rendered_conv = conv
         self.chat_messages_layout.addStretch(1)
         # Settle the child geometry here, as the stream-update path does: the
@@ -440,7 +490,7 @@ class ChatMessageViewMixin:
         # No copy/download row on the user's own message: copying what you
         # just typed back out of the transcript is not an action anyone needs,
         # and it doubled the chrome on every bubble.
-        self.chat_messages_layout.addWidget(row)
+        self._insert_message_row(row)
         self._message_rows.append(row)
 
     @staticmethod
@@ -507,7 +557,7 @@ class ChatMessageViewMixin:
             self._message_action_row(text, self._suggest_filename(sender, text)),
             0, Qt.AlignLeft,
         )
-        self.chat_messages_layout.addWidget(row)
+        self._insert_message_row(row)
         self._message_rows.append(row)
 
     def _user_bubble_width(self, text: str) -> int:

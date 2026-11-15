@@ -130,6 +130,11 @@ class Database:
                     mtp_enabled INTEGER NOT NULL DEFAULT 1,
                     spec_draft_max INTEGER NOT NULL DEFAULT 1,
                     cpu_moe_layers INTEGER NOT NULL DEFAULT -1,
+                    moe_cache_mib INTEGER NOT NULL DEFAULT 0,
+                    jinja INTEGER NOT NULL DEFAULT 0,
+                    repeat_penalty REAL,
+                    dry_multiplier REAL,
+                    resident INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL
                 )
             """)
@@ -174,6 +179,14 @@ class Database:
                 "spec_draft_max": "INTEGER NOT NULL DEFAULT 1",
                 # -1 = 自动分层解出来的档；N >= 0 = 手填的 --n-cpu-moe。
                 "cpu_moe_layers": "INTEGER NOT NULL DEFAULT -1",
+                # 0 = 不做 MoE 专家 GPU 缓存（引擎默认）；N = 缓存 N MiB。
+                "moe_cache_mib": "INTEGER NOT NULL DEFAULT 0",
+                "jinja": "INTEGER NOT NULL DEFAULT 0",
+                "repeat_penalty": "REAL",
+                "dry_multiplier": "REAL",
+                # 1 = 这只模型是常驻基础设施：自动切换连坐与闲置看门狗都不卸它，
+                # 共存账本里它也按不可让步的额度记账（与决策模型同一条路）。
+                "resident": "INTEGER NOT NULL DEFAULT 0",
             }
             for col, decl in migrations.items():
                 if col not in existing_cols:
@@ -329,6 +342,11 @@ class Database:
                 "mtp_enabled": bool(row["mtp_enabled"]),
                 "spec_draft_max": row["spec_draft_max"],
                 "cpu_moe_layers": row["cpu_moe_layers"],
+                "moe_cache_mib": row["moe_cache_mib"],
+                "jinja": bool(row["jinja"]),
+                "repeat_penalty": row["repeat_penalty"],
+                "dry_multiplier": row["dry_multiplier"],
+                "resident": bool(row["resident"]),
             }
 
     async def save_run_config(self, model_name: str, cfg: dict) -> dict:
@@ -340,8 +358,9 @@ class Database:
                 (model_name, ctx_size, n_gpu_layers, threads, flash_attn,
                  cache_type_k, cache_type_v, parallel,
                  batch_size, ubatch_size, mtp_enabled, spec_draft_max,
-                 cpu_moe_layers, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 cpu_moe_layers, moe_cache_mib, jinja, repeat_penalty, dry_multiplier,
+                 resident, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     model_name,
@@ -357,6 +376,11 @@ class Database:
                     1 if cfg.get("mtp_enabled", True) else 0,
                     cfg.get("spec_draft_max", 1),
                     cfg.get("cpu_moe_layers", -1),
+                    cfg.get("moe_cache_mib", 0),
+                    1 if cfg.get("jinja") else 0,
+                    cfg.get("repeat_penalty"),
+                    cfg.get("dry_multiplier"),
+                    1 if cfg.get("resident") else 0,
                     now,
                 ),
             )
@@ -374,6 +398,15 @@ class Database:
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cursor = await db.execute("SELECT model_name FROM model_run_configs")
+            rows = await cursor.fetchall()
+            return {row["model_name"] for row in rows}
+
+    async def list_run_config_resident_names(self) -> set[str]:
+        """勾了「常驻」的那几只：列表页一次查询标出来，不逐只读配置。"""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cursor = await db.execute(
+                "SELECT model_name FROM model_run_configs WHERE resident = 1")
             rows = await cursor.fetchall()
             return {row["model_name"] for row in rows}
 
@@ -464,33 +497,75 @@ class Database:
         排序只用 decode_tps 非空的记录（没有生成速度的行不参与排名，但仍计入最近列表）。
         中位取排序后的中间那条**真实记录**而不是插值——插出来的数没有对应配置，
         放进这张表就成了没法核对的假行。
+
+        查询形态：以前是「先取模型名，再逐个模型 SELECT * 全表行」，把 6000+ 条
+        记录（含每条几 KB 的配置 JSON）整表拖进 Python 排序再丢掉——表一长，页面就
+        跟着线性变慢。现在固定 2 条查询：先只扫 (model_name, id, decode_tps) 三列
+        算出排名，再用一条 id IN (...) 取回真正要展示的那几十行。窗口函数在这里
+        反而更慢（它要把整行带过 CTE），所以排名放在 Python 里做。返回结构一个字没变。
         """
         out = []
+        keep = max(0, int(recent))
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
+            # 只扫轻量列；ORDER BY id DESC 保住原来的取序语义。
             cursor = await db.execute(
-                "SELECT DISTINCT model_name FROM model_run_stats ORDER BY model_name")
-            names = [r[0] for r in await cursor.fetchall()]
-            for name in names:
-                cursor = await db.execute(
-                    "SELECT * FROM model_run_stats WHERE model_name = ? ORDER BY id DESC",
-                    (name,))
-                rows = [dict(r) for r in await cursor.fetchall()]
-                ranked = [r for r in rows if r.get("decode_tps") is not None]
+                """
+                SELECT model_name, id, decode_tps FROM model_run_stats
+                ORDER BY model_name, id DESC
+                """)
+            light = [(r["model_name"], r["id"], r["decode_tps"])
+                     for r in await cursor.fetchall()]
+            if not light:
+                return []
+
+            # 按模型分组（light 已是 model_name 升序、id 降序）。
+            groups: dict[str, list] = {}
+            for name, row_id, tps in light:
+                groups.setdefault(name, []).append((row_id, tps))
+
+            wanted: set[int] = set()
+            picked: list[dict] = []
+            for name, rows in groups.items():
+                ranked = [(rid, t) for rid, t in rows if t is not None]
                 high = low = med = None
                 if ranked:
-                    srt = sorted(ranked, key=lambda r: float(r["decode_tps"]))
-                    low, high = srt[0], srt[-1]
-                    med = srt[(len(srt) - 1) // 2]
-                out.append({
+                    # 稳定排序：ranked 本身按 id 降序，与原实现的取序完全一致。
+                    srt = sorted(ranked, key=lambda x: float(x[1]))
+                    low, high = srt[0][0], srt[-1][0]
+                    med = srt[(len(srt) - 1) // 2][0]
+                recent_ids = [rid for rid, _ in rows[:keep]]
+                wanted.update(recent_ids)
+                wanted.update(x for x in (high, med, low) if x is not None)
+                picked.append({
                     "model_name": name,
                     "count": len(rows),
                     "ranked_count": len(ranked),
-                    "high": _stat_view(high),
-                    "median": _stat_view(med),
-                    "low": _stat_view(low),
-                    "recent": [_stat_view(r) for r in rows[:int(recent)]],
+                    "high_id": high,
+                    "median_id": med,
+                    "low_id": low,
+                    "recent_ids": recent_ids,
                 })
+
+            rows_by_id: dict[int, dict] = {}
+            if wanted:
+                placeholders = ",".join("?" * len(wanted))
+                cursor = await db.execute(
+                    f"SELECT * FROM model_run_stats WHERE id IN ({placeholders})",
+                    tuple(wanted))
+                rows_by_id = {r["id"]: dict(r) for r in await cursor.fetchall()}
+
+            for g in picked:
+                out.append({
+                    "model_name": g["model_name"],
+                    "count": g["count"],
+                    "ranked_count": g["ranked_count"],
+                    "high": _stat_view(rows_by_id.get(g["high_id"])),
+                    "median": _stat_view(rows_by_id.get(g["median_id"])),
+                    "low": _stat_view(rows_by_id.get(g["low_id"])),
+                    "recent": [_stat_view(rows_by_id.get(rid)) for rid in g["recent_ids"]],
+                })
+        return out
         return out
 
     def _row_to_model(self, row) -> ModelRecord:

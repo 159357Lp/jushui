@@ -31,8 +31,8 @@ ANCHORS = [
      "test_even_count_median_is_still_an_observed_row"),
     ("B3 未排名行被整条藏起",
      "lmloader/infra/database.py",
-     'rows = [dict(r) for r in await cursor.fetchall()]',
-     'rows = [dict(r) for r in await cursor.fetchall() if r["decode_tps"] is not None]',
+     "recent_ids = [rid for rid, _ in rows[:keep]]",
+     "recent_ids = [rid for rid, t in rows if t is not None][:keep]",
      "test_ranking_ignores_rows_without_a_decode_speed"),
     ("B4 映射表漏一项",
      "lmloader/engine/run_stats.py",
@@ -48,11 +48,11 @@ ANCHORS = [
      "lmloader/engine/lifecycle.py",
      "            instance = ModelInstance(\n"
      "                model, process, launch_config,\n"
-     "                pinned=is_decision_model(model, engine_kind),\n"
+     "                pinned=is_resident_model(model, engine_kind, run_config),\n"
      "            )\n",
      "            instance = ModelInstance(\n"
      "                model, process, launch_config,\n"
-     "                pinned=is_decision_model(model, engine_kind),\n"
+     "                pinned=is_resident_model(model, engine_kind, run_config),\n"
      "            )\n            self.instances[model.name] = instance\n",
      "test_run_env_is_snapshotted_before_the_instance_becomes_resident"),
     ("B7 recent 上限被拆掉",

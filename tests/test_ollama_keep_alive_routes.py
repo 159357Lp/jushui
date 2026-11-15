@@ -107,7 +107,7 @@ def test_ps_reports_expires_at_and_null_when_pinned(client, monkeypatch):
         return [
             {"model": {"name": "a", "size": 10}, "keep_alive_seconds": 300,
              "last_active_at": now},
-            {"model": {"name": "b", "size": 10}, "keep_alive_seconds": math.inf,
+            {"model": {"name": "b", "size": 10}, "keep_alive_seconds": -1,
              "last_active_at": now},
         ]
 

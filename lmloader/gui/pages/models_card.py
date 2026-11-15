@@ -165,6 +165,8 @@ class ModelsCardMixin:
             tip_bits = [f"{info.get('engine_slot', '-')} :{info.get('port', '-')}",
                         tr("models.cfg_ctx_short").format(n=info.get("ctx_size", "-")),
                         tr("models.cfg_parallel_short").format(n=info.get("parallel", "-"))]
+            if info.get("pinned"):
+                tip_bits.append(tr("models.resident_badge"))
             eng.setToolTip("  ".join(tip_bits))
             lay.addWidget(eng, 0, Qt.AlignVCenter)
         else:

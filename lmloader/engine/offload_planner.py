@@ -74,7 +74,14 @@ from lmloader.engine.planner.geometry import (  # noqa: F401
     moe_dims,
     recurrent_state_mb,
 )
-from lmloader.engine.planner.offload import OffloadPlan, plan_offload  # noqa: F401
+from lmloader.engine.planner.offload import (  # noqa: F401
+    ENGINE_DEFAULT_CACHE_RAM_MB,
+    ModelInfeasibleError,
+    OffloadPlan,
+    cache_ram_reserve_mb,
+    plan_offload,
+    vram_budget_mb,
+)
 from lmloader.engine.planner.probes import (  # noqa: F401
     free_ram_mb,
     free_vram_mb,

@@ -68,6 +68,19 @@ ENGINE_KINDS: dict[str, dict] = {
         "formats": [],
         "args_template": None,
     },
+    "strata": {
+        "label": "Strata (GGUF 原生服务)",
+        # A Strata build only knows two GGUF architectures (qwen4exp and
+        # qwen35moe) and refuses every other one at load, so this kind claims
+        # no formats and no scan-dir binaries — like d3-gguf it can never
+        # hijack an ordinary GGUF. It is registered as a custom engine (the
+        # binary is the Terminal bundle's python\python.exe) and pinned per
+        # architecture through arch_engines. The launch runs `strata.py serve`
+        # with the model's own run config (strata-<tag>.json), built in router.
+        "binary_names": [],
+        "formats": [],
+        "args_template": None,
+    },
 }
 
 

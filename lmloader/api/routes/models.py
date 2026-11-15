@@ -47,6 +47,18 @@ class RunConfigBody(BaseModel):
     # 手填的 --n-cpu-moe：-1 跟着自动分层解算，N 直接把 N 层专家留在内存。
     # 共存让步要靠它才有可操作性——自动解只有"按预算退"一个方向。
     cpu_moe_layers: Optional[int] = None
+    # --moe-cache-mib：把留在内存的 MoE 专家做一块 GPU 缓存。0 = 关闭（引擎默认）。
+    # 引擎 b12405 起支持；实测 local_model（41 层全 MoE / 15.3GB 专家）上
+    # 配合更大的 cpu_moe_layers 能把 decode 从 39 提到 136 t/s，是"把显存花在
+    # 热点专家上"而不是"把层堆满 GPU"的那条路。上限交给 clamp 按 MoE 规模裁。
+    moe_cache_mib: Optional[int] = None
+    # --jinja：套 GGUF 内嵌聊天模板。路由/结构化小模型不开会退化成重复词。
+    jinja: Optional[bool] = None
+    repeat_penalty: Optional[float] = None
+    dry_multiplier: Optional[float] = None
+    # 常驻：这只模型是基础设施（路由/决策/任何每次都要用的），自动切换连坐与
+    # 闲置看门狗都不卸它，共存账本里按不可让步的额度记账。显式卸载照常。
+    resident: Optional[bool] = None
 
 
 # Run-config clamping lives in the engine router so BOTH the save path (here)
@@ -57,7 +69,9 @@ from lmloader.engine.router import (
     MAX_PARALLEL,
     MAX_SPEC_DRAFT,
     clamp_run_config,
+    default_n_gpu_layers,
 )
+from lmloader.engine.offload_planner import ModelInfeasibleError
 
 
 def _annotate_vision(d: dict, model) -> None:
@@ -98,6 +112,11 @@ def _defaults_for_engine_slot(model) -> dict:
         "mtp_enabled": d.mtp_enabled,
         "spec_draft_max": d.spec_draft_max,
         "cpu_moe_layers": -1,
+        "moe_cache_mib": 0,
+        "jinja": False,
+        "repeat_penalty": getattr(d, "repeat_penalty", 1.0),
+        "dry_multiplier": getattr(d, "dry_multiplier", 0.0),
+        "resident": False,
     }
 
 
@@ -116,6 +135,10 @@ async def get_model_run_config(model_name: str):
     config = dict(defaults)
     if saved:
         config.update({k: v for k, v in saved.items() if v is not None})
+    # n_gpu_layers 单独走 router 的那一条规则：没存过配置 = 没人选过，实际生效的
+    # 是自动分层（-1），不是槽默认 999。这里若继续显示 999，对话框就会对着一只
+    # 从没配置过的模型谎称"全量卸载"，而加载路径压根不会那么做。
+    config["n_gpu_layers"] = default_n_gpu_layers(saved, defaults["n_gpu_layers"])
     return {"model_name": model_name, "saved": saved is not None,
             "config": config, "model": info}
 
@@ -131,7 +154,8 @@ async def save_model_run_config(model_name: str, body: RunConfigBody):
     for key in ("ctx_size", "n_gpu_layers", "threads", "flash_attn",
                 "cache_type_k", "cache_type_v", "parallel",
                 "batch_size", "ubatch_size", "mtp_enabled", "spec_draft_max",
-                "cpu_moe_layers"):
+                "cpu_moe_layers", "moe_cache_mib", "jinja", "repeat_penalty",
+                "dry_multiplier", "resident"):
         val = getattr(body, key, None)
         if val is not None:
             merged[key] = val
@@ -156,11 +180,13 @@ async def delete_model_run_config(model_name: str):
 async def list_models(status: Optional[str] = None):
     models = await db.list_models(status)
     saved_names = await db.list_run_config_names()
+    resident_names = await db.list_run_config_resident_names()
     items = []
     for m in models:
         d = m.to_dict()
         _annotate_vision(d, m)
         d["has_run_config"] = m.name in saved_names
+        d["resident"] = m.name in resident_names
         items.append(d)
     return {"models": items}
 
@@ -244,6 +270,8 @@ async def load_model(request: LoadModelRequest):
         success = await lifecycle.load_model(model, request.keep_previous)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ModelInfeasibleError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not success:
         raise HTTPException(status_code=500, detail="Failed to load model")
 
@@ -276,7 +304,10 @@ async def switch_model(request: SwitchModelRequest):
             detail="Vision encoder (CLIP/mmproj) cannot be loaded standalone; it is mounted automatically when you load its paired text model",
         )
 
-    success = await lifecycle.switch_model(model, request.keep_previous)
+    try:
+        success = await lifecycle.switch_model(model, request.keep_previous)
+    except ModelInfeasibleError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not success:
         raise HTTPException(status_code=500, detail="Failed to switch model")
 
@@ -286,7 +317,12 @@ async def switch_model(request: SwitchModelRequest):
 @router.post("/models/vision")
 async def toggle_vision(request: VisionRequest):
     """Toggle the vision encoder on an already-loaded model (restarts it)."""
-    success = await lifecycle.set_vision(request.model_name, request.enabled)
+    try:
+        success = await lifecycle.set_vision(request.model_name, request.enabled)
+    except ModelInfeasibleError as e:
+        # 开关眼睛会把模型重启一遍，重启同样要过自动分层：判"没有能跑的档位"时
+        # 不能让它冒成一句没有 detail 的 500。
+        raise HTTPException(status_code=400, detail=str(e))
     if not success:
         raise HTTPException(
             status_code=400,

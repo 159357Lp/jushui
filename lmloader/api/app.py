@@ -81,6 +81,9 @@ async def lifespan(app: FastAPI):
     yield
     await arbiter.stop()
     await lifecycle.unload_all()
+    # 共享 httpx 连接池要显式关：否则 uvicorn 退出时残留 keep-alive 连接。
+    from lmloader.infra.http_pool import aclose as aclose_http_pool
+    await aclose_http_pool()
 
 
 def _install_hard_exit_cleanup(lifecycle) -> None:

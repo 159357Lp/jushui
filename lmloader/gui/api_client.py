@@ -147,7 +147,21 @@ class LMLoaderAPI:
             headers=self._headers(),
             timeout=300.0,
         )
-        resp.raise_for_status()
+        return self._checked(resp)
+
+    @staticmethod
+    def _checked(resp) -> dict:
+        """失败时把后端的 ``detail`` 抬成异常消息，而不是 httpx 那句空话。
+
+        加载/切换/眼睛开关的失败原因（比如"这台机器上没有能跑的档位"那笔账）
+        全在 detail 里；裸 raise_for_status 只会让用户看到
+        ``Server error '500 Internal Server Error' for url ...``，等于把
+        后端算好的诊断结论扔掉。
+        """
+        try:
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            raise RuntimeError(_http_detail(e)) from e
         return resp.json()
 
     def unload_model(self, model_name: str) -> dict:
@@ -167,8 +181,7 @@ class LMLoaderAPI:
             headers=self._headers(),
             timeout=300.0,
         )
-        resp.raise_for_status()
-        return resp.json()
+        return self._checked(resp)
 
     def switch_model(self, model_name: str, keep_previous: bool = False) -> dict:
         resp = http_post(
@@ -177,8 +190,7 @@ class LMLoaderAPI:
             headers=self._headers(),
             timeout=300.0,
         )
-        resp.raise_for_status()
-        return resp.json()
+        return self._checked(resp)
 
     def scan_models(self) -> dict:
         resp = http_post(f"{self.base_url}/api/models/scan", headers=self._headers(), timeout=60.0)

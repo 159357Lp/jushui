@@ -8,6 +8,7 @@ from typing import Optional
 from lmloader.config import settings
 from lmloader.engine.discovery import find_engine_by_kind, find_engine_by_name, find_engine_for_format
 from lmloader.engine.kinds import ENGINE_KINDS, format_of
+from lmloader.engine.strata import bundle_script, run_config_for
 from lmloader.infra.database import ModelRecord
 from lmloader.infra.events import event_log
 from lmloader.logger import logger
@@ -87,6 +88,20 @@ def estimate_max_parallel(model, cfg: dict, vram_total_mb: Optional[int] = None)
     return max(1, min(MAX_PARALLEL, slots))
 
 
+def default_n_gpu_layers(run_config: Optional[dict], slot_default: int) -> int:
+    """这只模型真正会生效的 -ngl 起点。加载路径与 GET /config 共用这一份规则。
+
+    没存过运行配置 = 没人替这只模型选过 -ngl，那就交给自动分层（-1），而不是
+    拿槽默认 999 冒充"用户选的"。以前两者都变成 999，自动分层对全新模型永远
+    轮不到执行：50GB 稠密模型被 -ngl 999 直接推去 cudaMalloc，引擎 OOM 退出，
+    接口只回一句没有数字的 500。存过但这一列留空的，仍退回槽默认。
+    """
+    if run_config:
+        saved = run_config.get("n_gpu_layers")
+        return slot_default if saved is None else int(saved)
+    return -1
+
+
 def clamp_run_config(model, cfg: dict) -> dict:
     """Clamp every run-config value to the model's / machine's real limits.
 
@@ -134,6 +149,19 @@ def clamp_run_config(model, cfg: dict) -> dict:
         ncmoe = -1
     out["cpu_moe_layers"] = ncmoe if ncmoe < 0 else (
         min(ncmoe, moe_layers) if moe_layers else 0)
+
+    # --moe-cache-mib：留在内存的 MoE 专家在显存里的热点缓存。0 = 关闭。
+    # 上限取专家权重总量（全部专家都缓存住就够了，再多只是白占显存）；
+    # 不在这里卡显卡显存——clamp 是纯函数，拿不到实时空闲显存，
+    # 真装不下时由引擎自己报错，用户按报错往下调。
+    try:
+        moe_cache = max(int(out.get("moe_cache_mib") or 0), 0)
+    except (TypeError, ValueError):
+        moe_cache = 0
+    expert_mib = int(meta.get("expert_bytes") or 0) // (1024 * 1024)
+    if expert_mib:
+        moe_cache = min(moe_cache, expert_mib)
+    out["moe_cache_mib"] = moe_cache
 
     out["threads"] = min(max(int(out.get("threads") or 1), 1), cpu)
     out["parallel"] = min(max(int(out.get("parallel") or 1), 1), MAX_PARALLEL)
@@ -255,7 +283,10 @@ class EngineRouter:
                         f"Model {model.name} has architecture '{arch}', "
                         f"pinned to engine '{eng['name']}'"
                     )
-                    return eng["name"], "llama"
+                    # The pinned engine decides the launch shape: a newer llama
+                    # build, or a different runtime entirely (Strata). Reporting
+                    # "llama" here would hand a Strata pin the llama arg set.
+                    return eng["name"], eng.get("kind", "llama")
                 event_log.warning(
                     "engine",
                     f"模型 {model.name} 的架构 {arch} 被钉到引擎 {pinned}，"
@@ -391,6 +422,41 @@ class EngineRouter:
                 kind="vllm",
             )
 
+        # Strata: `python <bundle>/strata.py serve --config <run.json> ...`.
+        # The run config written by Strata's setup owns every model-specific
+        # knob (weights, quant, context, KV, sampling), so none of the llama
+        # run config applies and only the port/address are overridden.
+        if kind == "strata":
+            host = "127.0.0.1"
+            eng = find_engine_by_name(engine_slot)
+            if eng is None:
+                raise ValueError(
+                    f"Strata 引擎 {engine_slot} 未注册或二进制已不存在，"
+                    f"请在设置的自定义引擎里检查它。"
+                )
+            binary = str(eng.get("binary_path") or "")
+            script = bundle_script(binary)
+            config = run_config_for(model.path, binary)
+            args = [
+                str(script), "serve",
+                "--config", str(config),
+                "--host", host,
+                "--port", str(port),
+                "--quiet",
+            ]
+            logger.info(
+                f"Launch config for {model.name} (Strata): port={port}, "
+                f"config={config}"
+            )
+            return LaunchConfig(
+                model_path=model.path,
+                port=port,
+                args=args,
+                engine_slot=engine_slot,
+                host=host,
+                kind="strata",
+            )
+
         # Non-llama kinds: start from the kind's arg template.
         if kind != "llama":
             spec = ENGINE_KINDS.get(kind, {})
@@ -450,9 +516,10 @@ class EngineRouter:
                     return v
             return default
 
+        # 自动分层档的默认身份见 default_n_gpu_layers；这里只把它装进 cfg_in。
         cfg_in = {
             "ctx_size": _pick("ctx_size", defaults.ctx_size),
-            "n_gpu_layers": _pick("n_gpu_layers", defaults.n_gpu_layers),
+            "n_gpu_layers": default_n_gpu_layers(run_cfg, defaults.n_gpu_layers),
             "threads": _pick("threads", defaults.threads),
             "flash_attn": _pick("flash_attn", defaults.flash_attn),
             "cache_type_k": _pick("cache_type_k", defaults.cache_type_k),
@@ -466,6 +533,9 @@ class EngineRouter:
             "reasoning_budget": _pick("reasoning_budget", getattr(defaults, "reasoning_budget", -1)),
             # -1 = 交给自动分层解算；N = 手填的 --n-cpu-moe（共存让步的把手）
             "cpu_moe_layers": _pick("cpu_moe_layers", -1),
+            # 0 = 引擎默认（不做 MoE 专家 GPU 缓存）
+            "moe_cache_mib": _pick("moe_cache_mib", 0),
+            "jinja": _pick("jinja", False),
         }
         cfg = clamp_run_config(model, cfg_in)
 
@@ -493,6 +563,12 @@ class EngineRouter:
                     f"已回退为全量卸载（-ngl 999）",
                     model=model.name,
                 )
+            elif plan.infeasible:
+                # 自动档算出来"这台机器上没有能跑的档位"，那就别 spawn：
+                # 让引擎自己去撞 cudaMalloc/OOM 只会回一句没有数字的 500。
+                from lmloader.engine.offload_planner import ModelInfeasibleError
+                event_log.error("lifecycle", plan.infeasible, model=model.name)
+                raise ModelInfeasibleError(plan.infeasible)
             else:
                 gpu = plan.n_gpu_layers
                 prewarm_flag = plan.prewarm_suggested
@@ -545,6 +621,11 @@ class EngineRouter:
         args += ["--n-gpu-layers", str(gpu)]
         if cpu_moe_layers > 0:
             args += ["--n-cpu-moe", str(cpu_moe_layers)]
+        # 只有真配了才传：0 = 引擎默认（不做专家缓存），传 0 与不传同义，
+        # 但不传能让启动命令行保持干净、也避免旧引擎报未知参数。
+        moe_cache_mib = int(cfg.get("moe_cache_mib") or 0)
+        if moe_cache_mib > 0:
+            args += ["--moe-cache-mib", str(moe_cache_mib)]
         args += ["-c", str(ctx)]
         args += ["--cache-type-k", cache_k]
         args += ["--cache-type-v", cache_v]
@@ -553,6 +634,10 @@ class EngineRouter:
             args += ["--flash-attn", "on"]
         else:
             args += ["--flash-attn", "off"]
+
+        # 按模型启用 GGUF 内嵌 Jinja 聊天模板；默认关，普通模型行为不变。
+        if cfg.get("jinja"):
+            args += ["--jinja"]
 
         args += ["--parallel", str(parallel)]
         args += ["--threads", str(threads)]
@@ -698,7 +783,8 @@ class EngineRouter:
 
         reason = (f"engine={engine_slot}, ctx={ctx}, gpu_layers={gpu}, "
                   f"threads={threads}, kv={cache_k}/{cache_v}, batch={batch}, ubatch={ubatch}, "
-                  f"reasoning_budget={reasoning_budget}, repeat_penalty={repeat_pen}, dry={dry_mult}")
+                  f"reasoning_budget={reasoning_budget}, repeat_penalty={repeat_pen}, dry={dry_mult}, "
+                  f"jinja={bool(cfg.get('jinja'))}")
         logger.info(f"Launch config for {model.name}: port={port}, {reason}")
 
         return LaunchConfig(

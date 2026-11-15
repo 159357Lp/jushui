@@ -70,3 +70,64 @@ def test_saved_row_never_leaks_a_none_into_the_dialog(stub):
     out = asyncio.run(m.get_model_run_config("t.gguf"))
     assert all(v is not None for v in out["config"].values()), out["config"]
     assert out["config"] == DEFAULTS
+
+
+# ---------- DB 层必须真的存下新键（列缺失时 INSERT 会静默丢弃） ----------
+
+def test_db_roundtrip_keeps_jinja_and_sampling(tmp_path, monkeypatch):
+    from lmloader.infra.database import Database
+    db = Database()
+    monkeypatch.setattr(db, "db_path", tmp_path / "t.db")
+
+    async def go():
+        await db.init()
+        await db.save_run_config("r.gguf", {
+            "ctx_size": 2048, "jinja": True,
+            "repeat_penalty": 1.0, "dry_multiplier": 0.0})
+        got = await db.get_run_config("r.gguf")
+        assert got["ctx_size"] == 2048
+        assert got["jinja"] is True
+        assert got["repeat_penalty"] == 1.0
+        assert got["dry_multiplier"] == 0.0
+
+    asyncio.run(go())
+
+
+def test_migration_adds_jinja_columns_to_old_db(tmp_path, monkeypatch):
+    """旧库没有新列：init 的 ALTER 迁移补上，老行不坏、新键可存。"""
+    import aiosqlite
+    from lmloader.infra.database import Database
+    path = tmp_path / "old.db"
+
+    async def go():
+        async with aiosqlite.connect(path) as raw:
+            await raw.execute("""
+                CREATE TABLE model_run_configs (
+                    model_name TEXT PRIMARY KEY, ctx_size INTEGER,
+                    n_gpu_layers INTEGER, threads INTEGER,
+                    flash_attn INTEGER NOT NULL DEFAULT 1,
+                    cache_type_k TEXT NOT NULL DEFAULT 'q4_0',
+                    cache_type_v TEXT NOT NULL DEFAULT 'q4_0',
+                    parallel INTEGER NOT NULL DEFAULT 1,
+                    batch_size INTEGER NOT NULL DEFAULT 2048,
+                    ubatch_size INTEGER NOT NULL DEFAULT 512,
+                    mtp_enabled INTEGER NOT NULL DEFAULT 1,
+                    spec_draft_max INTEGER NOT NULL DEFAULT 1,
+                    cpu_moe_layers INTEGER NOT NULL DEFAULT -1,
+                    updated_at TEXT NOT NULL)
+            """)
+            await raw.execute(
+                "INSERT INTO model_run_configs (model_name, ctx_size, updated_at) "
+                "VALUES ('old.gguf', 4096, 'x')")
+            await raw.commit()
+        db = Database()
+        monkeypatch.setattr(db, "db_path", path)
+        await db.init()
+        got = await db.get_run_config("old.gguf")
+        assert got["ctx_size"] == 4096
+        assert got["jinja"] is False, "迁移默认关，不能给老模型偷偷开模板"
+        assert got["repeat_penalty"] is None, "NULL 交给 _pick 落槽默认"
+        await db.save_run_config("old.gguf", {**got, "jinja": True})
+        assert (await db.get_run_config("old.gguf"))["jinja"] is True
+
+    asyncio.run(go())

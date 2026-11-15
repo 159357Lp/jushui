@@ -92,9 +92,10 @@ def attach_icon(color: str, size: int = 18) -> QIcon:
 
 def app_icon_path() -> str:
     """Absolute path to the bundled multi-resolution application icon."""
-    from pathlib import Path
-
-    # lmloader/gui/icons.py -> repo root
+    packaged = Path(__file__).resolve().parent / "lmloader_icon.ico"
+    if packaged.exists():
+        return str(packaged)
+    # repo checkout without the packaged copy: lmloader/gui/icons.py -> repo root
     root = Path(__file__).resolve().parent.parent.parent
     return str(root / "lmloader_icon.ico")
 

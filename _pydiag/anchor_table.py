@@ -8,6 +8,10 @@ Shapes differ per harness and are matched explicitly, never guessed:
   run_stats_break.ANCHORS      [(label, relpath, old, new, test_name), ...]
   coexistence_break.MUTATIONS  {label: (old, new, test_name), ...} anchored on SRC
   extra_roots_break.MUTATIONS  [(label, SRC / relpath, old, new), ...]
+  auto_tier_break.MUTATIONS    同上，锚点写在模块级常量里（跨四个文件）
+  vram_headroom_break.MUTATIONS 同上（跨 planner/offload.py 与 hardware_costs.py）
+  monitor_gpu_break.MUTATIONS   同上（跨 api/routes/monitor.py 与 gui/pages/monitor.py）
+  strata_break.MUTATIONS        同上（跨 router/proc_launch/lifecycle_instance/strata）
   *_break.MUT                  [(label, old, new, key), ...] anchored on SRC
   mutate_audit_fixes           [(label, target_key, old, new), ...] on TARGETS
 """
@@ -19,8 +23,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HARNESSES = {
     "_pydiag/run_stats_break.py": "labeled-file",
+    "_pydiag/resident_break.py": "labeled-file",
     "_pydiag/coexistence_break.py": "one-file-dict",
     "_pydiag/extra_roots_break.py": "path-per-row",
+    "_pydiag/auto_tier_break.py": "path-per-row",
+    "_pydiag/vram_headroom_break.py": "path-per-row",
+    "_pydiag/monitor_gpu_break.py": "path-per-row",
+    "_pydiag/strata_break.py": "path-per-row",
     "_pydiag/cache_ram_obs_b_break.py": "one-file-list",
     "_pydiag/llbench_e_break.py": "one-file-list",
     "_pydiag/llbench_f_break.py": "one-file-list",

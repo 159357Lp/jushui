@@ -161,6 +161,16 @@ class ProcessLaunchMixin:
             hf_mirror = getattr(getattr(settings, "download", None), "hf_mirror", None)
             if hf_mirror:
                 env.setdefault("HF_ENDPOINT", hf_mirror)
+        if launch_config is not None and launch_config.kind == "strata":
+            # The Terminal bundle ships its own Python 3.12 and its strata.cmd
+            # launcher scrubs the host's Python variables before starting it.
+            # Spawned directly, the same cleanup must happen here: a PYTHONHOME
+            # or PYTHONPATH inherited from another install would make the
+            # bundled interpreter import that one's standard library.
+            env["PYTHONUTF8"] = "1"
+            env["PYTHONNOUSERSITE"] = "1"
+            env.pop("PYTHONHOME", None)
+            env.pop("PYTHONPATH", None)
         return env
 
     async def _wait_for_health(self, instance: ModelInstance) -> bool:
@@ -187,7 +197,8 @@ class ProcessLaunchMixin:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(2.0)) as client:
                     resp = await client.get(url)
                     if resp.status_code == 200:
-                        return True
+                        if self._health_is_ready(instance, resp):
+                            return True
             except Exception:
                 pass
 
@@ -195,6 +206,28 @@ class ProcessLaunchMixin:
 
         logger.error(f"Health check timed out after {timeout}s for port {instance.launch_config.port}")
         return False
+
+    @staticmethod
+    def _health_is_ready(instance: ModelInstance, resp: httpx.Response) -> bool:
+        """Whether a 200 from this engine kind actually means "model ready".
+
+        Strata answers 200 on /health (and every other route) from the moment
+        its API socket is bound, and reports readiness in the JSON body — a
+        bare 200 would mark the model loaded while it is still starting, and
+        the first chat would then sit in a loading server. The service name
+        also guards against some other program answering on our port.
+        """
+        if instance.launch_config.kind != "strata":
+            return True
+        try:
+            body = resp.json()
+        except Exception:  # noqa: BLE001 - a non-JSON body proves nothing
+            return False
+        return (
+            isinstance(body, dict)
+            and body.get("service") == "strata"
+            and body.get("loaded") is True
+        )
 
     async def _read_d3_contract(self, instance: ModelInstance) -> None:
         """Ask a d3 server what it can actually do (modalities and limits).

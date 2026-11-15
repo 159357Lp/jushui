@@ -14,6 +14,7 @@ import httpx
 from lmloader.infra.database import db
 from lmloader.infra.model_names import resolve_model, normalize_spec
 from lmloader.infra.guardian import config_guardian
+from lmloader.infra.http_pool import get_client
 from lmloader.infra.keep_alive import parse_keep_alive
 from lmloader.engine.lifecycle import lifecycle
 from lmloader.logger import logger
@@ -155,7 +156,7 @@ async def ps():
         last_active = item.get("last_active_at") or time.time()
         if keep_alive is None:
             expiry_seconds = default_minutes * 60.0
-        elif math.isinf(keep_alive):
+        elif keep_alive < 0:
             expiry_seconds = None          # pinned: no idle timeout
         else:
             expiry_seconds = keep_alive
@@ -254,33 +255,36 @@ async def generate(request: OllamaGenerateRequest):
 async def _stream_generate(instance, body: dict, unload_after: bool = False):
     url = f"{instance.base_url}/v1/chat/completions"
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300.0)) as client:
-            async with client.stream("POST", url, json=body) as resp:
-                if resp.status_code != 200:
-                    error_body = await resp.aread()
-                    yield json.dumps({"error": error_body.decode()}) + "\n"
-                    return
+        # 共享连接池（见 infra/http_pool）：按请求新建 client 会白付
+        # 三份 SSLContext 的 CA 加载，引擎却是明文 127.0.0.1。
+        client = get_client()
+        async with client.stream("POST", url, json=body,
+                                 timeout=httpx.Timeout(300.0)) as resp:
+            if resp.status_code != 200:
+                error_body = await resp.aread()
+                yield json.dumps({"error": error_body.decode()}) + "\n"
+                return
 
-                async for line in resp.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    data_str = line[6:]
-                    if data_str.strip() == "[DONE]":
-                        break
-                    try:
-                        data = json.loads(data_str)
-                        delta = data.get("choices", [{}])[0].get("delta", {})
-                        content = delta.get("content", "")
-                        if content:
-                            chunk = {
-                                "model": instance.model.name,
-                                "created_at": int(time.time()),
-                                "response": content,
-                                "done": False,
-                            }
-                            yield json.dumps(chunk) + "\n"
-                    except json.JSONDecodeError:
-                        continue
+            async for line in resp.aiter_lines():
+                if not line.startswith("data: "):
+                    continue
+                data_str = line[6:]
+                if data_str.strip() == "[DONE]":
+                    break
+                try:
+                    data = json.loads(data_str)
+                    delta = data.get("choices", [{}])[0].get("delta", {})
+                    content = delta.get("content", "")
+                    if content:
+                        chunk = {
+                            "model": instance.model.name,
+                            "created_at": int(time.time()),
+                            "response": content,
+                            "done": False,
+                        }
+                        yield json.dumps(chunk) + "\n"
+                except json.JSONDecodeError:
+                    continue
 
     except Exception as e:
         yield json.dumps({"error": str(e)}) + "\n"
@@ -374,33 +378,36 @@ async def chat(request: OllamaChatRequest):
 async def _stream_chat(instance, body: dict, unload_after: bool = False):
     url = f"{instance.base_url}/v1/chat/completions"
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300.0)) as client:
-            async with client.stream("POST", url, json=body) as resp:
-                if resp.status_code != 200:
-                    error_body = await resp.aread()
-                    yield json.dumps({"error": error_body.decode()}) + "\n"
-                    return
+        # 共享连接池（见 infra/http_pool）：按请求新建 client 会白付
+        # 三份 SSLContext 的 CA 加载，引擎却是明文 127.0.0.1。
+        client = get_client()
+        async with client.stream("POST", url, json=body,
+                                 timeout=httpx.Timeout(300.0)) as resp:
+            if resp.status_code != 200:
+                error_body = await resp.aread()
+                yield json.dumps({"error": error_body.decode()}) + "\n"
+                return
 
-                async for line in resp.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    data_str = line[6:]
-                    if data_str.strip() == "[DONE]":
-                        break
-                    try:
-                        data = json.loads(data_str)
-                        delta = data.get("choices", [{}])[0].get("delta", {})
-                        content = delta.get("content", "")
-                        if content:
-                            chunk = {
-                                "model": instance.model.name,
-                                "created_at": int(time.time()),
-                                "message": {"role": "assistant", "content": content},
-                                "done": False,
-                            }
-                            yield json.dumps(chunk) + "\n"
-                    except json.JSONDecodeError:
-                        continue
+            async for line in resp.aiter_lines():
+                if not line.startswith("data: "):
+                    continue
+                data_str = line[6:]
+                if data_str.strip() == "[DONE]":
+                    break
+                try:
+                    data = json.loads(data_str)
+                    delta = data.get("choices", [{}])[0].get("delta", {})
+                    content = delta.get("content", "")
+                    if content:
+                        chunk = {
+                            "model": instance.model.name,
+                            "created_at": int(time.time()),
+                            "message": {"role": "assistant", "content": content},
+                            "done": False,
+                        }
+                        yield json.dumps(chunk) + "\n"
+                except json.JSONDecodeError:
+                    continue
 
     except Exception as e:
         yield json.dumps({"error": str(e)}) + "\n"

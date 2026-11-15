@@ -325,16 +325,22 @@ class MonitorPage(QWidget):
             gpus = gpu_data.get("gpus", [])
             if gpus:
                 gpu = gpus[0]
-                util = gpu.get("utilization", 0)
-                self.gpu_bar["value"].setText(f"{util}%")
-                self._set_percent(self.gpu_bar, util)
-                mem_used = gpu.get("memory_used", 0)
-                mem_total = gpu.get("memory_total", 0)
-                temp = gpu.get("temperature", 0)
+                util = gpu.get("utilization")
+                if util is None:
+                    self.gpu_bar["value"].setText("N/A")
+                    self._set_percent(self.gpu_bar, 0)
+                else:
+                    self.gpu_bar["value"].setText(f"{util:.0f}%")
+                    self._set_percent(self.gpu_bar, util)
                 name = gpu.get("name", "GPU")
-                self.gpu_bar["detail"].setText(f"{name} | {temp}°C")
+                temp = gpu.get("temperature")
+                self.gpu_bar["detail"].setText(
+                    f"{name} | {temp}°C" if temp is not None else name
+                )
 
-                if mem_total:
+                mem_used = gpu.get("memory_used")
+                mem_total = gpu.get("memory_total")
+                if mem_used is not None and mem_total:
                     vram_pct = round(mem_used / mem_total * 100, 1)
                     self.vram_bar["value"].setText(f"{vram_pct}%")
                     self.vram_bar["detail"].setText(
@@ -342,15 +348,20 @@ class MonitorPage(QWidget):
                     )
                     self._render_vram(mem_used, mem_total, breakdown)
                 else:
-                    self._clear_breakdown(self.vram_bar, tr("monitor.no_gpu"))
+                    self._clear_breakdown(self.vram_bar)
                     self.vram_bar["value"].setText("N/A")
-                    self.vram_bar["detail"].setText(tr("monitor.no_gpu"))
+                    self.vram_bar["detail"].setText(tr("monitor.no_data"))
             else:
                 self.gpu_bar["value"].setText("N/A")
                 self._set_percent(self.gpu_bar, 0)
                 self.gpu_bar["detail"].setText(tr("monitor.no_gpu"))
                 self.vram_bar["value"].setText("N/A")
-                self._clear_breakdown(self.vram_bar, tr("monitor.no_gpu"))
+                # The detail row used to keep whatever the previous poll wrote,
+                # so a page that had once seen the server offline went on
+                # blaming the server after it came back — two cards in one page
+                # telling two different stories.
+                self.vram_bar["detail"].setText(tr("monitor.no_gpu"))
+                self._clear_breakdown(self.vram_bar)
             self._render_disk(monitor.get("disk", {}))
         else:
             cpu_pct = psutil.cpu_percent(interval=0)

@@ -25,6 +25,7 @@ CFG_FLAGS = {
     "-ngl": ("n_gpu_layers", True),
     "--n-cpu-moe": ("cpu_moe_layers", True),
     "-ncmoe": ("cpu_moe_layers", True),
+    "--moe-cache-mib": ("moe_cache_mib", True),
     "-c": ("ctx_size", True),
     "--ctx-size": ("ctx_size", True),
     "--cache-type-k": ("cache_type_k", True),
@@ -62,6 +63,7 @@ CFG_LABELS = [
     ("engine_kind", "引擎类型"),
     ("n_gpu_layers", "GPU 层数"),
     ("cpu_moe_layers", "CPU 专家层"),
+    ("moe_cache_mib", "MoE 专家缓存"),
     ("ctx_size", "上下文"),
     ("parallel", "并发槽"),
     ("batch_size", "-b"),
@@ -83,10 +85,10 @@ CFG_LABELS = [
     ("port", "实例端口"),
 ]
 
-_INT_KEYS = {"n_gpu_layers", "cpu_moe_layers", "ctx_size", "parallel", "batch_size",
-             "ubatch_size", "cache_ram_mb", "reasoning_budget", "spec_draft_max",
-             "port", "threads", "dry_penalty_last_n", "dry_allowed_length",
-             "max_model_len"}
+_INT_KEYS = {"n_gpu_layers", "cpu_moe_layers", "moe_cache_mib", "ctx_size", "parallel",
+             "batch_size", "ubatch_size", "cache_ram_mb", "reasoning_budget",
+             "spec_draft_max", "port", "threads", "dry_penalty_last_n",
+             "dry_allowed_length", "max_model_len"}
 
 
 def split_args(args):

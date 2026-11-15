@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from lmloader.engine.lifecycle import lifecycle
 from lmloader.infra.events import event_log
+from lmloader.infra.http_pool import get_client
 from lmloader.infra.model_names import resolve_model
 
 router = APIRouter()
@@ -70,8 +71,11 @@ def apply_thinking_default(model_name: str, body: dict) -> dict:
 
 async def _stream(url: str, body: dict):
     async def generate():
-        async with httpx.AsyncClient(timeout=httpx.Timeout(600.0)) as client:
-            async with client.stream("POST", url, json=body) as response:
+        # 共享连接池：按请求新建 AsyncClient 会白付三份 SSLContext 的 CA
+        # 加载（Windows 上 ~450ms），而引擎是明文 127.0.0.1。见 infra/http_pool。
+        client = get_client()
+        async with client.stream("POST", url, json=body,
+                                 timeout=httpx.Timeout(600.0)) as response:
                 if response.status_code != 200:
                     error_body = await response.aread()
                     yield f"data: {json.dumps({'error': error_body.decode('utf-8', 'replace')})}\n\n"
