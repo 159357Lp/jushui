@@ -1,0 +1,115 @@
+{
+ "args": [
+  "-m",
+  "D:\\掬水\\lmloader\\models\\esatapedico\\Qwen3.8-27B-NVFP4-MTP-GGUF\\Qwen3.8-27B-NVFP4-MTP-LOW.gguf",
+  "--port",
+  "8199",
+  "--host",
+  "127.0.0.1",
+  "--n-gpu-layers",
+  "66",
+  "-c",
+  "16000",
+  "--cache-type-k",
+  "q4_0",
+  "--cache-type-v",
+  "q4_0",
+  "--flash-attn",
+  "on",
+  "--parallel",
+  "1",
+  "--threads",
+  "8",
+  "--cache-ram",
+  "1024",
+  "-lv",
+  "4",
+  "--reasoning-budget",
+  "0",
+  "-b",
+  "1600",
+  "-ub",
+  "512",
+  "--mmproj",
+  "D:\\掬水\\lmloader\\models\\esatapedico\\Qwen3.8-27B-NVFP4-MTP-GGUF\\mmproj-BF16.gguf",
+  "--repeat-penalty",
+  "1.1",
+  "--dry-multiplier",
+  "0.8",
+  "--dry-base",
+  "1.75",
+  "--dry-allowed-length",
+  "2",
+  "--dry-penalty-last-n",
+  "64",
+  "--spec-type",
+  "draft-mtp",
+  "--spec-draft-n-max",
+  "2"
+ ],
+ "rows": [
+  {
+   "i": 1,
+   "tag": "秋天",
+   "prompt_n": 10161,
+   "prefill": 38.1,
+   "vram": 15835,
+   "cache": {
+    "prompts": 1,
+    "mib": 450.296,
+    "lines": 2
+   }
+  },
+  {
+   "i": 2,
+   "tag": "电缆",
+   "prompt_n": 10161,
+   "prefill": 37.0,
+   "vram": 15954,
+   "cache": {
+    "prompts": 1,
+    "mib": 818.3,
+    "lines": 3
+   }
+  },
+  {
+   "i": 3,
+   "tag": "母线槽",
+   "prompt_n": 11724,
+   "prefill": 34.3,
+   "vram": 15678,
+   "cache": {
+    "prompts": 1,
+    "mib": 818.3,
+    "lines": 4
+   }
+  },
+  {
+   "i": 4,
+   "tag": "深圳",
+   "prompt_n": 10161,
+   "prefill": 38.7,
+   "vram": 15593,
+   "cache": {
+    "prompts": 1,
+    "mib": 851.952,
+    "lines": 5
+   }
+  },
+  {
+   "i": 5,
+   "tag": "逆变器",
+   "prompt_n": 10161,
+   "prefill": 38.7,
+   "vram": 15608,
+   "cache": {
+    "prompts": 1,
+    "mib": 818.3,
+    "lines": 6
+   }
+  }
+ ],
+ "ok": true,
+ "vram_after_load": 15695,
+ "vram_after_warmup": 15399
+}

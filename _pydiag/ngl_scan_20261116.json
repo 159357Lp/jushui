@@ -1,0 +1,293 @@
+{
+ "ts": null,
+ "results": [
+  {
+   "tag": "ngl66",
+   "label": "ngl=66",
+   "ok": true,
+   "phases": [
+    {
+     "max_tokens": 2048,
+     "runs": [
+      {
+       "wall_ms": 31547,
+       "decode": 65.1943757413989,
+       "prefill": 44.295807401829414,
+       "n": 2048
+      },
+      {
+       "wall_ms": 32081,
+       "decode": 64.19193331615277,
+       "prefill": 43.38912451594008,
+       "n": 2048
+      }
+     ],
+     "median": 64.69,
+     "max": 65.19,
+     "min": 64.19
+    },
+    {
+     "max_tokens": 512,
+     "runs": [
+      {
+       "wall_ms": 10822,
+       "decode": 47.8105571698246,
+       "prefill": 38.753306141430194,
+       "n": 512
+      },
+      {
+       "wall_ms": 10663,
+       "decode": 48.594242732902174,
+       "prefill": 41.301407345455296,
+       "n": 512
+      }
+     ],
+     "median": 48.2,
+     "max": 48.59,
+     "min": 47.81
+    }
+   ],
+   "flags": {
+    "--port": "8199",
+    "--host": "127.0.0.1",
+    "--n-gpu-layers": "66",
+    "-c": "16000",
+    "--cache-type-k": "q4_0",
+    "--cache-type-v": "q4_0",
+    "--flash-attn": "on",
+    "--parallel": "1",
+    "--threads": "8",
+    "--cache-ram": "1024",
+    "--reasoning-budget": "0",
+    "-b": "1600",
+    "-ub": "512",
+    "--mmproj": "D:\\掬水\\lmloader\\models\\esatapedico\\Qwen3.8-27B-NVFP4-MTP-GGUF\\mmproj-BF16.gguf",
+    "--repeat-penalty": "1.1",
+    "--dry-multiplier": "0.8",
+    "--dry-base": "1.75",
+    "--dry-allowed-length": "2",
+    "--dry-penalty-last-n": "64",
+    "--spec-type": "draft-mtp",
+    "--spec-draft-n-max": "2"
+   },
+   "load_s": 53.0,
+   "vram_mib": 15771
+  },
+  {
+   "tag": "ngl65",
+   "label": "ngl=65",
+   "ok": true,
+   "phases": [
+    {
+     "max_tokens": 2048,
+     "runs": [
+      {
+       "wall_ms": 32831,
+       "decode": 62.661638021747294,
+       "prefill": 42.67759213025201,
+       "n": 2048
+      },
+      {
+       "wall_ms": 32948,
+       "decode": 62.49184507371015,
+       "prefill": 37.017157452479225,
+       "n": 2048
+      }
+     ],
+     "median": 62.58,
+     "max": 62.66,
+     "min": 62.49
+    },
+    {
+     "max_tokens": 512,
+     "runs": [
+      {
+       "wall_ms": 10734,
+       "decode": 48.280003612969345,
+       "prefill": 38.41278377444013,
+       "n": 512
+      },
+      {
+       "wall_ms": 9508,
+       "decode": 54.55482038812925,
+       "prefill": 40.156207647749746,
+       "n": 512
+      }
+     ],
+     "median": 51.42,
+     "max": 54.55,
+     "min": 48.28
+    }
+   ],
+   "flags": {
+    "--port": "8199",
+    "--host": "127.0.0.1",
+    "--n-gpu-layers": "65",
+    "-c": "16000",
+    "--cache-type-k": "q4_0",
+    "--cache-type-v": "q4_0",
+    "--flash-attn": "on",
+    "--parallel": "1",
+    "--threads": "8",
+    "--cache-ram": "1024",
+    "--reasoning-budget": "0",
+    "-b": "1600",
+    "-ub": "512",
+    "--mmproj": "D:\\掬水\\lmloader\\models\\esatapedico\\Qwen3.8-27B-NVFP4-MTP-GGUF\\mmproj-BF16.gguf",
+    "--repeat-penalty": "1.1",
+    "--dry-multiplier": "0.8",
+    "--dry-base": "1.75",
+    "--dry-allowed-length": "2",
+    "--dry-penalty-last-n": "64",
+    "--spec-type": "draft-mtp",
+    "--spec-draft-n-max": "2"
+   },
+   "load_s": 42.9,
+   "vram_mib": 15753
+  },
+  {
+   "tag": "ngl63",
+   "label": "ngl=63",
+   "ok": true,
+   "phases": [
+    {
+     "max_tokens": 2048,
+     "runs": [
+      {
+       "wall_ms": 44138,
+       "decode": 46.59364809986801,
+       "prefill": 31.364923038320093,
+       "n": 2048
+      },
+      {
+       "wall_ms": 44490,
+       "decode": 46.224171651327474,
+       "prefill": 36.274927676862944,
+       "n": 2048
+      }
+     ],
+     "median": 46.41,
+     "max": 46.59,
+     "min": 46.22
+    },
+    {
+     "max_tokens": 512,
+     "runs": [
+      {
+       "wall_ms": 12692,
+       "decode": 40.79283387258108,
+       "prefill": 33.51037984015549,
+       "n": 512
+      },
+      {
+       "wall_ms": 12850,
+       "decode": 40.234756814358406,
+       "prefill": 33.11943696957152,
+       "n": 512
+      }
+     ],
+     "median": 40.51,
+     "max": 40.79,
+     "min": 40.23
+    }
+   ],
+   "flags": {
+    "--port": "8199",
+    "--host": "127.0.0.1",
+    "--n-gpu-layers": "63",
+    "-c": "16000",
+    "--cache-type-k": "q4_0",
+    "--cache-type-v": "q4_0",
+    "--flash-attn": "on",
+    "--parallel": "1",
+    "--threads": "8",
+    "--cache-ram": "1024",
+    "--reasoning-budget": "0",
+    "-b": "1600",
+    "-ub": "512",
+    "--mmproj": "D:\\掬水\\lmloader\\models\\esatapedico\\Qwen3.8-27B-NVFP4-MTP-GGUF\\mmproj-BF16.gguf",
+    "--repeat-penalty": "1.1",
+    "--dry-multiplier": "0.8",
+    "--dry-base": "1.75",
+    "--dry-allowed-length": "2",
+    "--dry-penalty-last-n": "64",
+    "--spec-type": "draft-mtp",
+    "--spec-draft-n-max": "2"
+   },
+   "load_s": 42.8,
+   "vram_mib": 15825
+  },
+  {
+   "tag": "ngl59",
+   "label": "ngl=59",
+   "ok": true,
+   "phases": [
+    {
+     "max_tokens": 2048,
+     "runs": [
+      {
+       "wall_ms": 75268,
+       "decode": 27.285370370844305,
+       "prefill": 23.719446388121302,
+       "n": 2048
+      },
+      {
+       "wall_ms": 76529,
+       "decode": 26.842611879239193,
+       "prefill": 24.68434888858719,
+       "n": 2048
+      }
+     ],
+     "median": 27.06,
+     "max": 27.29,
+     "min": 26.84
+    },
+    {
+     "max_tokens": 512,
+     "runs": [
+      {
+       "wall_ms": 21484,
+       "decode": 24.02951784090597,
+       "prefill": 23.77796139647967,
+       "n": 512
+      },
+      {
+       "wall_ms": 21923,
+       "decode": 23.530987178789363,
+       "prefill": 23.92530519717442,
+       "n": 512
+      }
+     ],
+     "median": 23.78,
+     "max": 24.03,
+     "min": 23.53
+    }
+   ],
+   "flags": {
+    "--port": "8199",
+    "--host": "127.0.0.1",
+    "--n-gpu-layers": "59",
+    "-c": "16000",
+    "--cache-type-k": "q4_0",
+    "--cache-type-v": "q4_0",
+    "--flash-attn": "on",
+    "--parallel": "1",
+    "--threads": "8",
+    "--cache-ram": "1024",
+    "--reasoning-budget": "0",
+    "-b": "1600",
+    "-ub": "512",
+    "--mmproj": "D:\\掬水\\lmloader\\models\\esatapedico\\Qwen3.8-27B-NVFP4-MTP-GGUF\\mmproj-BF16.gguf",
+    "--repeat-penalty": "1.1",
+    "--dry-multiplier": "0.8",
+    "--dry-base": "1.75",
+    "--dry-allowed-length": "2",
+    "--dry-penalty-last-n": "64",
+    "--spec-type": "draft-mtp",
+    "--spec-draft-n-max": "2"
+   },
+   "load_s": 42.8,
+   "vram_mib": 15649
+  }
+ ]
+}

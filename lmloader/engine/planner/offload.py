@@ -58,11 +58,29 @@ class ModelInfeasibleError(Exception):
 ENGINE_DEFAULT_CACHE_RAM_MB = 8192.0
 
 
-def cache_ram_reserve_mb(cfg: dict) -> float:
-    """这一趟加载之后还会在卡上长的那块地方——prompt 缓存的上限。
+# 切分档位（有层留在 CPU）时要多留的那一笔显存。**它不是 prompt 缓存**——缓存
+# 在主机内存（见 cache_ram_reserve_mb 的实测）。它买的是"线性账算不到的增量"：
+# 实测 64k/63 层落地 15160MB，而模型账面只有 14363MB，差 797MB，后果是 3.82 t/s
+# 的分页；16k/63 层更极端（账面 13510、实际 15256，且比 66 层全量还多占 54MB）。
+# 也就是说这一档的显存占用根本不随 -ngl 线性下降，账面上必须留缓冲。
+# 取值 1024 = 实测 797MB 向上取整再留 200MB 余量。
+SPLIT_RUNTIME_RESERVE_MB = 1024.0
 
-    它必须从预算里扣掉：加载那一瞬间"装得下"不代表聊着聊着还装得下。
-    设了上限就按上限扣（填 0 = 缓存关掉，一分不扣），没设就是引擎默认的 8192MB。
+
+def cache_ram_reserve_mb(cfg: dict) -> float:
+    """这一趟加载之后还会在**内存**侧长的那块地方——prompt 缓存的额度。
+
+    2026-11-16 实测（`_pydiag/cache_ram_occupancy_20261116.py`，engine b12405）：
+    灌 5 条互不相同的长 prompt，引擎日志 `cache state: 1 prompts, 851.952 MiB
+    (limits: 1024.000 MiB, ...)` 已经顶到上限，而 nvidia-smi 的占用从 15695 变成
+    15608（−87MiB，属计算缓冲的正常抖动）。**缓存在主机内存**，一分显存都不吃。
+    引擎自己的措辞也是 "use `--cache-ram 0` to disable the prompt cache"，
+    与 `--help` 里 "set the maximum cache size in MiB" 一致。
+
+    所以这笔额度只进内存侧的账（见 plan_offload 里对 free_ram 的扣减），
+    不再从显存预算里扣——旧口径把 1024MB 从 VRAM 扣掉，27B-LOW 在 15516MB
+    空闲下因此解出 -ngl 63（2 层留 CPU，实测 46.4 t/s），而 -ngl 66 全量是
+    64.7 t/s，凭空丢掉 28%。
     """
     raw = cfg.get("cache_ram_mb")
     try:
@@ -73,22 +91,23 @@ def cache_ram_reserve_mb(cfg: dict) -> float:
 
 
 def vram_budget_mb(free_vram_mb: float, cost: CostCoefficients,
-                   rs_charged: float, cache_ram_mb_value: float):
+                   rs_charged: float, runtime_reserve_mb: float = 0.0):
     """本次加载真正能占用的显存，以及一句能进日志的账目分解。
 
     系数行带了实测头寸（vram_headroom_mb > 0）才走绝对值那条式子；其余卡——
-    包括通用兜底——沿用比例折扣，一条决策都不改。折扣要防的东西其实都不随空闲
-    显存长：prompt 缓存按 --cache-ram 的额度在卡上继续吃，引擎自己的 CUDA 上下文
-    每进程一份。逐笔扣明之后，实测 5080 在同一条六档阶梯上把 -ngl 从 62/58 提到
-    64/59，两头都仍落在实测存活档之内（16k 最高存活 66、64k 最高存活 60），
-    没碰到 64k 那个 502 的死档。
+    包括通用兜底——沿用比例折扣，一条决策都不改。
+
+    ``runtime_reserve_mb`` 是切分档位时留的运行期余量（见 SPLIT_RUNTIME_RESERVE_MB），
+    与 prompt 缓存无关——缓存在主机内存（b12405 实测，见 cache_ram_reserve_mb）。
+    全量门用 ``runtime_reserve_mb=0`` 的另一份预算去判：全装上时没有 CPU 层，
+    也就没有那笔增量，而且这一档的存活是直接量过的（16k/66 层 15771MiB/64.69 t/s）。
     """
     if cost.vram_headroom_mb > 0:
-        budget = (free_vram_mb - cost.vram_headroom_mb - cache_ram_mb_value
+        budget = (free_vram_mb - cost.vram_headroom_mb - runtime_reserve_mb
                   - cost.engine_context_mb - cost.base_overhead_mb - rs_charged)
         split = (f"空闲显存 {free_vram_mb:.0f}MB − 实测头寸 {cost.vram_headroom_mb:.0f}MB"
-                 f" − prompt 缓存上限 {cache_ram_mb_value:.0f}MB"
-                 f" − 引擎上下文 {cost.engine_context_mb:.0f}MB"
+                 + (f" − 运行期余量 {runtime_reserve_mb:.0f}MB" if runtime_reserve_mb else "")
+                 + f" − 引擎上下文 {cost.engine_context_mb:.0f}MB"
                  f" − 固定开销 {cost.base_overhead_mb:.0f}MB")
     else:
         budget = (free_vram_mb * cost.vram_safety_fraction
@@ -201,8 +220,21 @@ def plan_offload(
     else:
         rs_note = f"循环状态 {rs_full:.0f}MB 已由系数行的 {cost.overhead_rs_mb:.0f}MB 覆盖"
 
+    # prompt 缓存记在内存侧：b12405 上它连一 MiB 显存都不吃（见
+    # cache_ram_reserve_mb 的实测），但内存要给够——留在 CPU/盘上的层同样住内存。
     cache_reserve_mb = cache_ram_reserve_mb(cfg)
-    budget_mb, budget_split = vram_budget_mb(free_vram_mb, cost, rs_charged, cache_reserve_mb)
+    ram_avail_mb = (None if free_ram_mb is None
+                    else max(0.0, free_ram_mb - cache_reserve_mb))
+    # 两份预算，只差"运行期余量"这一笔：
+    #   * budget_mb      —— 切分档位时用。真要把层留在 CPU，KV 之外还会长出按 ctx
+    #     走的计算缓冲（实测 64k/63 层比账面多约 800MB，落地就是 3.82 t/s 分页），
+    #     所以这一档留一笔余量，等于旧口径里被误当成"prompt 缓存"的那 1024MB。
+    #   * full_budget_mb —— 全量门用。全装上时没有 CPU 层，也就没有那笔增长，
+    #     而且这一档的存活是直接量过的（16k/66 层 15771MiB、64.69 t/s），
+    #     再拿 1024MB 去挡它就等于白白掉到 63 层的 46.4 t/s。
+    budget_mb, budget_split = vram_budget_mb(free_vram_mb, cost, rs_charged,
+                                             SPLIT_RUNTIME_RESERVE_MB)
+    full_budget_mb, _ = vram_budget_mb(free_vram_mb, cost, rs_charged)
 
     moe = _moe_branch(meta, size_mb, budget_mb, kv_full_mb)
     if moe:
@@ -214,8 +246,8 @@ def plan_offload(
         predicted_mb = (moe["dense_mb"] + kv_full_mb + n_keep * moe["per_layer_mb"]
                         + rs_charged)
         prewarm = bool(
-            moe["cpu_moe_layers"] and free_ram_mb
-            and free_ram_mb >= size_mb * cost.prewarm_ram_margin)
+            moe["cpu_moe_layers"] and ram_avail_mb
+            and ram_avail_mb >= size_mb * cost.prewarm_ram_margin)
         reason = (
             f"MoE 专家分层：{budget_split} − {rs_note} → 预算 {budget_mb:.0f}MB"
             f"（系数来源：{cost.source}）；"
@@ -239,29 +271,25 @@ def plan_offload(
             rs_full_mb=round(rs_full or 0.0, 1), rs_charged_mb=round(rs_charged, 1),
         )
 
-    if budget_mb <= 0:
+    # 全量门先判，不与线性解绑定：全量门看的是引擎搬不走的那部分——实测过张量表
+    # 时，块层＋满额 KV＋循环状态装得下就放行 999，重尾由 llama.cpp 装载时自行
+    # 留在内存（实测 -ngl 66 把 token_embd 644MB 留在内存、output 833MB 压上卡，
+    # 自报显存权重 14160MB = 块层 13327＋833）。没有实测字节时不能假设引擎会搬家，
+    # 只能按整只文件的旧门判。判定用 full_budget_mb（不含运行期余量）。
+    need_full_mb = (trunk_mb if measured else size_mb) + kv_full_mb + rs_charged
+    if need_full_mb <= full_budget_mb:
+        ngl_out, ngl_eff = 999, layers_total
+        why = ""
+    elif budget_mb <= 0:
         ngl_out, ngl_eff = 0, 0
         why = "空闲显存不足，全部层留在 CPU"
     else:
-        # ngl*avg + kv_full*(ngl/layers_total) <= budget 的整数解。部分卸载
-        # 时重尾两张表留在 CPU 侧，不占这份预算；但 999 全量会把 size 全
-        # 部压进显存，必须单独过一道全量门，不能信线性解的"≥总层数"。
+        # ngl*avg + kv_full*(ngl/layers_total) <= budget 的整数解，且绝不解到
+        # 总层数（那是全量门的语义，走上面那条）。部分卸载时重尾两张表留在
+        # CPU 侧，不占这份预算。
         ngl_exact = budget_mb / (avg_layer_mb + kv_full_mb / layers_total)
-        if ngl_exact >= layers_total:
-            # 全量门看的是引擎搬不走的那部分：实测过张量表时，块层＋满额 KV
-            # 装得下就放行 999，重尾由 llama.cpp 装载时自行留在内存（实测
-            # -ngl 66 把 token_embd 644MB 留在内存、output 833MB 压上卡，
-            # 自报显存权重 14160MB = 块层 13327＋833）。没有实测字节时不能
-            # 假设引擎会搬家，只能按整只文件的旧门判。
-            need_mb = (trunk_mb if measured else size_mb) + kv_full_mb
-            if need_mb <= budget_mb:
-                ngl_out, ngl_eff = 999, layers_total
-            else:
-                ngl_out = ngl_eff = layers_total - 1
-            why = ""
-        else:
-            ngl_out = ngl_eff = max(0, int(ngl_exact))
-            why = ""
+        ngl_out = ngl_eff = max(0, min(int(ngl_exact), layers_total - 1))
+        why = ""
     disk = layers_total - ngl_eff
     predicted_mb = (
         size_mb + kv_full_mb if ngl_out == 999
@@ -271,7 +299,7 @@ def plan_offload(
     # 预热只在全量卸载之外有意义：真有层留在盘上按需缺页时才值得提前
     # 读进 page cache，且空闲 RAM 必须容得下整个模型并留余量。
     prewarm = False
-    if disk > 0 and free_ram_mb and free_ram_mb >= size_mb * cost.prewarm_ram_margin:
+    if disk > 0 and ram_avail_mb and ram_avail_mb >= size_mb * cost.prewarm_ram_margin:
         prewarm = True
 
     # 稠密模型的内存侧硬门：留在 CPU 侧的权重必须装得进空闲内存。MoE 的正常档
@@ -281,19 +309,24 @@ def plan_offload(
     # （MoE 只有在注意力+KV 都放不下时才退到这条通用解，那时它同样没有弹性档。）
     infeasible = ""
     cpu_side_mb = tail_mb + disk * avg_layer_mb
-    if disk > 0 and free_ram_mb and free_ram_mb > 0 and cpu_side_mb > free_ram_mb:
+    # 判"测没测到"看 free_ram_mb（探针失败给 None，此时不许拒），
+    # 判"够不够"看扣掉 prompt 缓存之后的 ram_avail_mb——缓存能把可用内存吃到 0。
+    if disk > 0 and free_ram_mb and free_ram_mb > 0 and cpu_side_mb > ram_avail_mb:
         infeasible = (
             f"这只模型在这台机器上没有能跑的档位：{layers_total} 层稠密权重共 "
             f"{size_mb / 1024:.1f}GB，显存预算 {max(budget_mb, 0):.0f}MB 只容得下 "
             f"{ngl_out} 层，剩下 {disk} 层加 embedding/output 约 {cpu_side_mb / 1024:.1f}GB "
-            f"要留在内存，而加载前空闲内存只有 {free_ram_mb / 1024:.1f}GB。放不下的那 "
-            f"{(cpu_side_mb - free_ram_mb) / 1024:.1f}GB 稠密模型每个 token 都要从盘上"
+            f"要留在内存，而加载前空闲内存只有 {ram_avail_mb / 1024:.1f}GB"
+            f"（已扣掉 prompt 缓存的 {cache_reserve_mb:.0f}MB）。放不下的那 "
+            f"{(cpu_side_mb - ram_avail_mb) / 1024:.1f}GB 稠密模型每个 token 都要从盘上"
             f"重读一遍，不是慢一点，是跑不动。想强行试跑就在模型的齿轮里取消勾选"
             f"「自动分层」、手填一个 -ngl（那只存过配置的模型仍按配置逐字执行）。"
         )
 
     reason = (
-        f"自动分层：{budget_split} − {rs_note} → 预算 {max(budget_mb, 0):.0f}MB"
+        f"自动分层：{budget_split} − {rs_note} → 预算 {max(budget_mb, 0):.0f}MB；"
+        f"全量门按不含运行期余量的 {full_budget_mb:.0f}MB 判"
+        f"（prompt 缓存 {cache_reserve_mb:.0f}MB 记在主机内存，只有内存侧扣它）"
         f"（系数来源：{cost.source}）；"
         f"重尾预留 {tail_mb:.0f}MB（{tail_src}），"
         f"单层均 {avg_layer_mb:.0f}MB，满额 KV {kv_full_mb:.0f}MB（ctx {ctx}×{parallel} 槽，{kv_src}），"
