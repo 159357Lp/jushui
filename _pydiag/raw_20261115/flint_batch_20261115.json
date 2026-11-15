@@ -1,0 +1,181 @@
+{
+  "ts": "2026-11-16 00:33:48",
+  "results": [
+    {
+      "tag": "flint_b819",
+      "label": "b=819（当前）",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 512,
+          "runs": [
+            {
+              "wall_ms": 8170,
+              "decode": 63.32872640602166,
+              "prefill": 65.0567294680962,
+              "n": 512
+            },
+            {
+              "wall_ms": 7349,
+              "decode": 70.44248495170692,
+              "prefill": 75.66127958356032,
+              "n": 512
+            },
+            {
+              "wall_ms": 7345,
+              "decode": 70.44409695699423,
+              "prefill": 84.26871608184177,
+              "n": 512
+            },
+            {
+              "wall_ms": 7276,
+              "decode": 71.12617086761124,
+              "prefill": 80.6985264449071,
+              "n": 512
+            },
+            {
+              "wall_ms": 7349,
+              "decode": 70.49386261946364,
+              "prefill": 77.76775437832457,
+              "n": 512
+            }
+          ],
+          "median": 70.44,
+          "max": 71.13,
+          "min": 63.33
+        },
+        {
+          "max_tokens": 2048,
+          "runs": [
+            {
+              "wall_ms": 30205,
+              "decode": 67.99602493975941,
+              "prefill": 82.58183860205463,
+              "n": 2048
+            },
+            {
+              "wall_ms": 33605,
+              "decode": 61.13661539692955,
+              "prefill": 66.5770096270356,
+              "n": 2048
+            }
+          ],
+          "median": 64.57,
+          "max": 68.0,
+          "min": 61.14
+        }
+      ],
+      "flags": {
+        "--port": "8199",
+        "--host": "127.0.0.1",
+        "--n-gpu-layers": "999",
+        "--n-cpu-moe": "20",
+        "-c": "8192",
+        "--cache-type-k": "q4_0",
+        "--cache-type-v": "q4_0",
+        "--flash-attn": "on",
+        "--parallel": "1",
+        "--threads": "8",
+        "--cache-ram": "1024",
+        "--reasoning-budget": "0",
+        "-b": "819",
+        "-ub": "512",
+        "--repeat-penalty": "1.1",
+        "--dry-multiplier": "0.8",
+        "--dry-base": "1.75",
+        "--dry-allowed-length": "2",
+        "--dry-penalty-last-n": "64"
+      },
+      "load_s": 40.7,
+      "vram_mib": 14834
+    },
+    {
+      "tag": "flint_b2048",
+      "label": "b=2048",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 512,
+          "runs": [
+            {
+              "wall_ms": 8069,
+              "decode": 64.15837954264241,
+              "prefill": 64.64792738744796,
+              "n": 512
+            },
+            {
+              "wall_ms": 7130,
+              "decode": 72.7107048797705,
+              "prefill": 76.61191468497181,
+              "n": 512
+            },
+            {
+              "wall_ms": 7320,
+              "decode": 70.76546910997259,
+              "prefill": 78.61758832686048,
+              "n": 512
+            },
+            {
+              "wall_ms": 7257,
+              "decode": 71.37195473258213,
+              "prefill": 79.92455122364488,
+              "n": 512
+            },
+            {
+              "wall_ms": 7214,
+              "decode": 71.64963971167961,
+              "prefill": 80.26584046361549,
+              "n": 512
+            }
+          ],
+          "median": 71.37,
+          "max": 72.71,
+          "min": 64.16
+        },
+        {
+          "max_tokens": 2048,
+          "runs": [
+            {
+              "wall_ms": 29722,
+              "decode": 69.11485879989661,
+              "prefill": 81.48232648338576,
+              "n": 2048
+            },
+            {
+              "wall_ms": 29111,
+              "decode": 70.60340247695498,
+              "prefill": 72.47742328264746,
+              "n": 2048
+            }
+          ],
+          "median": 69.86,
+          "max": 70.6,
+          "min": 69.11
+        }
+      ],
+      "flags": {
+        "--port": "8199",
+        "--host": "127.0.0.1",
+        "--n-gpu-layers": "999",
+        "--n-cpu-moe": "20",
+        "-c": "8192",
+        "--cache-type-k": "q4_0",
+        "--cache-type-v": "q4_0",
+        "--flash-attn": "on",
+        "--parallel": "1",
+        "--threads": "8",
+        "--cache-ram": "1024",
+        "--reasoning-budget": "0",
+        "-b": "2048",
+        "-ub": "512",
+        "--repeat-penalty": "1.1",
+        "--dry-multiplier": "0.8",
+        "--dry-base": "1.75",
+        "--dry-allowed-length": "2",
+        "--dry-penalty-last-n": "64"
+      },
+      "load_s": 42.8,
+      "vram_mib": 15273
+    }
+  ]
+}

@@ -1,0 +1,163 @@
+{
+  "ts": "2026-11-15 23:02:13",
+  "results": [
+    {
+      "tag": "spec2_long",
+      "spec_draft_max": 2,
+      "label": "spec=2 复刻历史参数，长生成",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 512,
+          "runs": [
+            {
+              "wall_ms": 11823,
+              "decode": 43.92072678402812,
+              "prefill": 37.185434465319936,
+              "n": 512,
+              "draft_n": 496,
+              "draft_acc": 262
+            },
+            {
+              "wall_ms": 10166,
+              "decode": 51.33605344093209,
+              "prefill": 39.6589331746976,
+              "n": 512,
+              "draft_n": 496,
+              "draft_acc": 262
+            },
+            {
+              "wall_ms": 10143,
+              "decode": 51.15023976549767,
+              "prefill": 33.78235716397111,
+              "n": 512,
+              "draft_n": 496,
+              "draft_acc": 262
+            },
+            {
+              "wall_ms": 10447,
+              "decode": 49.73395739230554,
+              "prefill": 33.47644513629098,
+              "n": 512,
+              "draft_n": 496,
+              "draft_acc": 262
+            },
+            {
+              "wall_ms": 10354,
+              "decode": 50.08637203725877,
+              "prefill": 33.16034685722813,
+              "n": 512,
+              "draft_n": 496,
+              "draft_acc": 262
+            }
+          ],
+          "median_decode": 50.09,
+          "max_decode": 51.34,
+          "min_decode": 43.92
+        },
+        {
+          "max_tokens": 2048,
+          "runs": [
+            {
+              "wall_ms": 28401,
+              "decode": 72.4393349764712,
+              "prefill": 36.183704668602495,
+              "n": 2048,
+              "draft_n": 1538,
+              "draft_acc": 1277
+            }
+          ],
+          "median_decode": 72.44,
+          "max_decode": 72.44,
+          "min_decode": 72.44
+        }
+      ],
+      "load_s": 50.7,
+      "vram_mib": 15490
+    },
+    {
+      "tag": "spec3_long",
+      "spec_draft_max": 3,
+      "label": "spec=3 加大 MTP draft 深度",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 512,
+          "runs": [
+            {
+              "wall_ms": 9084,
+              "decode": 57.34628334360927,
+              "prefill": 38.69033225322822,
+              "n": 512,
+              "draft_n": 666,
+              "draft_acc": 288
+            },
+            {
+              "wall_ms": 8986,
+              "decode": 57.98584850260907,
+              "prefill": 44.81742501484577,
+              "n": 512,
+              "draft_n": 666,
+              "draft_acc": 288
+            },
+            {
+              "wall_ms": 8819,
+              "decode": 58.8075599132226,
+              "prefill": 43.62906568355839,
+              "n": 512,
+              "draft_n": 666,
+              "draft_acc": 288
+            }
+          ],
+          "median_decode": 57.99,
+          "max_decode": 58.81,
+          "min_decode": 57.35
+        }
+      ],
+      "load_s": 46.7,
+      "vram_mib": 15685
+    },
+    {
+      "tag": "spec1_long",
+      "spec_draft_max": 1,
+      "label": "spec=1 最浅 draft（对照）",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 512,
+          "runs": [
+            {
+              "wall_ms": 8940,
+              "decode": 58.275111441172015,
+              "prefill": 42.0583349105209,
+              "n": 512,
+              "draft_n": 286,
+              "draft_acc": 225
+            },
+            {
+              "wall_ms": 9278,
+              "decode": 56.2668435787254,
+              "prefill": 41.89446783552232,
+              "n": 512,
+              "draft_n": 286,
+              "draft_acc": 225
+            },
+            {
+              "wall_ms": 8990,
+              "decode": 57.78929592959793,
+              "prefill": 34.242764075916206,
+              "n": 512,
+              "draft_n": 286,
+              "draft_acc": 225
+            }
+          ],
+          "median_decode": 57.79,
+          "max_decode": 58.28,
+          "min_decode": 56.27
+        }
+      ],
+      "load_s": 46.6,
+      "vram_mib": 15431
+    }
+  ]
+}

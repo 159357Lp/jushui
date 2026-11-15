@@ -1,0 +1,1367 @@
+{
+  "ts": "2026-11-15 19:30:48",
+  "driver": "621.24",
+  "prompt": "写一段关于秋天的散文，意境优美一些，大约300字。",
+  "baseline": {
+    "LFM3-1.7B-SR-NVFP4.gguf": {
+      "all_median": 256.8,
+      "all_high": 298.25,
+      "recent_median": 257.27,
+      "recent_n": 7
+    },
+    "Qwen3.6-35B-A3B-MXFP4_MOE.gguf": {
+      "all_median": 42.75,
+      "all_high": 62.32,
+      "recent_median": 47.84,
+      "recent_n": 14
+    },
+    "Qwen3.8-27B-Coder390-EfficientThink-Q2LynnStyle-MTP.gguf": {
+      "all_median": 37.4,
+      "all_high": 60.13,
+      "recent_median": 33.52,
+      "recent_n": 19
+    },
+    "Qwen3.8-27B-NVFP4-MTP-LOW.gguf": {
+      "all_median": 13.42,
+      "all_high": 54.35,
+      "recent_median": 20.49,
+      "recent_n": 20
+    },
+    "Qwen3.8-9B-distill-heretic_nvfp4_q4_k_m.gguf": {
+      "all_median": 98.65,
+      "all_high": 111.9,
+      "recent_median": 84.22,
+      "recent_n": 20
+    },
+    "Qwen36_35B A3B REAP 0.25.gguf": {
+      "all_median": 64.03,
+      "all_high": 73.32,
+      "recent_median": 64.03,
+      "recent_n": 5
+    },
+    "RVN-Q3_K_S.gguf": {
+      "all_median": 32.87,
+      "all_high": 33.96,
+      "recent_median": 32.87,
+      "recent_n": 1
+    },
+    "Ternary-Bonsai-2-27B-PQ2_0-MTP-Q8_0.gguf": {
+      "all_median": 59.12,
+      "all_high": 94.09,
+      "recent_median": 82.13,
+      "recent_n": 20
+    },
+    "chinese-decision-0.8b-Q8_0.gguf": {
+      "all_median": 225.37,
+      "all_high": 284.12,
+      "recent_median": 247.65,
+      "recent_n": 1
+    },
+    "d3-mini-Q4_K_M": {
+      "all_median": 12.45,
+      "all_high": 12.45,
+      "recent_median": null,
+      "recent_n": 0
+    },
+    "flint-nvfp4.gguf": {
+      "all_median": 54.61,
+      "all_high": 75.36,
+      "recent_median": 56.25,
+      "recent_n": 20
+    },
+    "local_model.gguf": {
+      "all_median": 47.26,
+      "all_high": 98.92,
+      "recent_median": 41.41,
+      "recent_n": 20
+    },
+    "qwen35-9b-mtp-nvfp4.gguf": {
+      "all_median": 119.59,
+      "all_high": 176.41,
+      "recent_median": 138.8,
+      "recent_n": 20
+    },
+    "zhishu-router-0.5b-v3b-Q8_0.gguf": {
+      "all_median": 377.7,
+      "all_high": 490.2,
+      "recent_median": null,
+      "recent_n": 0
+    },
+    "zhishu-router-0.5b-v3b-f16.gguf": {
+      "all_median": 33.97,
+      "all_high": 302.2,
+      "recent_median": 261.45,
+      "recent_n": 3
+    },
+    "zhishu-router-v4c-Q8_0.gguf": {
+      "all_median": 353.92,
+      "all_high": 469.91,
+      "recent_median": 447.1,
+      "recent_n": 3
+    },
+    "zhishu-router-v4e4-NVFP4.gguf": {
+      "all_median": 254.99,
+      "all_high": 395.64,
+      "recent_median": 361.73,
+      "recent_n": 3
+    }
+  },
+  "results": {
+    "Qwen3.8-9B-distill-heretic_nvfp4_q4_k_m.gguf": {
+      "model": "Qwen3.8-9B-distill-heretic_nvfp4_q4_k_m.gguf",
+      "max_tokens": 500,
+      "rounds": 3,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 32132,
+        "engine_slot": "primary",
+        "vram_mib": {
+          "weights": 4382.35,
+          "kv": 1152.0,
+          "recurrent": 50.25,
+          "compute": 952.12
+        },
+        "ctx_size": "131072",
+        "gpu_layers": "60"
+      },
+      "load_s": 23.0,
+      "launch": "2026-11-15 18:58:33 - lmloader - INFO - Launch config for Qwen3.8-9B-distill-heretic_nvfp4_q4_k_m.gguf: port=8100, engine=primary, ctx=131072, gpu_layers=60, threads=16, kv=q4_0/q4_0, batch=2048, ubatch=512, reasoning_budget=0, repeat_penalty=1.1, dry=0.8, jinja=False",
+      "warmup": {
+        "wall_s": 50.2,
+        "endpoint": "/v1/chat/completions",
+        "usage": {
+          "completion_tokens": 232,
+          "prompt_tokens": 28,
+          "total_tokens": 260,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 58.71,
+        "prefill_tps": 0.61,
+        "predicted_n": 232,
+        "prompt_n": 28,
+        "draft_n": null,
+        "draft_accepted": null,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "232",
+          "58.7"
+        ],
+        "log_mtp": null
+      },
+      "runs": [
+        {
+          "wall_s": 2.72,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 240,
+            "prompt_tokens": 28,
+            "total_tokens": 268,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 99.5,
+          "prefill_tps": 105.16,
+          "predicted_n": 240,
+          "prompt_n": 4,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "240",
+            "99.5"
+          ],
+          "log_mtp": null
+        },
+        {
+          "wall_s": 2.56,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 224,
+            "prompt_tokens": 28,
+            "total_tokens": 252,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 98.53,
+          "prefill_tps": 108.71,
+          "predicted_n": 224,
+          "prompt_n": 4,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "224",
+            "98.5"
+          ],
+          "log_mtp": null
+        },
+        {
+          "wall_s": 2.69,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 238,
+            "prompt_tokens": 28,
+            "total_tokens": 266,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 99.98,
+          "prefill_tps": 107.74,
+          "predicted_n": 238,
+          "prompt_n": 4,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "238",
+            "100.0"
+          ],
+          "log_mtp": null
+        }
+      ],
+      "median_decode_tps": 99.5,
+      "min_decode_tps": 98.53,
+      "max_decode_tps": 99.98,
+      "median_prefill_tps": 107.74,
+      "baseline": {
+        "all_median": 98.65,
+        "all_high": 111.9,
+        "recent_median": 84.22,
+        "recent_n": 20
+      }
+    },
+    "Ternary-Bonsai-2-27B-PQ2_0-MTP-Q8_0.gguf": {
+      "model": "Ternary-Bonsai-2-27B-PQ2_0-MTP-Q8_0.gguf",
+      "max_tokens": 500,
+      "rounds": 3,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 3136,
+        "engine_slot": "ternary",
+        "vram_mib": {
+          "weights": 6970.08,
+          "kv": 2816.0,
+          "recurrent": 299.25,
+          "compute": 724.4100000000001
+        },
+        "ctx_size": "131072",
+        "gpu_layers": "999"
+      },
+      "load_s": 7.9,
+      "launch": "2026-11-15 19:00:00 - lmloader - INFO - Launch config for Ternary-Bonsai-2-27B-PQ2_0-MTP-Q8_0.gguf: port=8100, engine=ternary, ctx=131072, gpu_layers=999, threads=8, kv=q4_0/q4_0, batch=655, ubatch=512, reasoning_budget=0, repeat_penalty=1.0, dry=0.0, jinja=False",
+      "warmup": {
+        "wall_s": 3.88,
+        "endpoint": "/v1/chat/completions",
+        "usage": {
+          "completion_tokens": 262,
+          "prompt_tokens": 28,
+          "total_tokens": 290,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 81.19,
+        "prefill_tps": 64.9,
+        "predicted_n": 262,
+        "prompt_n": 28,
+        "draft_n": 174,
+        "draft_accepted": 87,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "262",
+          "81.2"
+        ],
+        "log_mtp": [
+          "50.0",
+          "87",
+          "174"
+        ]
+      },
+      "runs": [
+        {
+          "wall_s": 2.63,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 194,
+            "prompt_tokens": 28,
+            "total_tokens": 222,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 86.93,
+          "prefill_tps": 40.55,
+          "predicted_n": 194,
+          "prompt_n": 4,
+          "draft_n": 123,
+          "draft_accepted": 70,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "194",
+            "86.9"
+          ],
+          "log_mtp": [
+            "56.9",
+            "70",
+            "123"
+          ]
+        },
+        {
+          "wall_s": 3.66,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 282,
+            "prompt_tokens": 28,
+            "total_tokens": 310,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 86.5,
+          "prefill_tps": 40.43,
+          "predicted_n": 282,
+          "prompt_n": 4,
+          "draft_n": 180,
+          "draft_accepted": 101,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "282",
+            "86.5"
+          ],
+          "log_mtp": [
+            "56.1",
+            "101",
+            "180"
+          ]
+        },
+        {
+          "wall_s": 3.05,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 223,
+            "prompt_tokens": 28,
+            "total_tokens": 251,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 84.24,
+          "prefill_tps": 39.03,
+          "predicted_n": 223,
+          "prompt_n": 4,
+          "draft_n": 146,
+          "draft_accepted": 76,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "223",
+            "84.2"
+          ],
+          "log_mtp": [
+            "52.1",
+            "76",
+            "146"
+          ]
+        }
+      ],
+      "median_decode_tps": 86.5,
+      "min_decode_tps": 84.24,
+      "max_decode_tps": 86.93,
+      "median_prefill_tps": 40.43,
+      "baseline": {
+        "all_median": 59.05,
+        "all_high": 94.09,
+        "recent_median": 81.75,
+        "recent_n": 20
+      }
+    },
+    "LFM3-1.7B-SR-NVFP4.gguf": {
+      "model": "LFM3-1.7B-SR-NVFP4.gguf",
+      "max_tokens": 256,
+      "rounds": 2,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 5964,
+        "engine_slot": "lfm3-b12212",
+        "vram_mib": {
+          "weights": 1212.85,
+          "kv": 218.11,
+          "recurrent": 0.61,
+          "compute": 216.77
+        },
+        "ctx_size": "65536",
+        "gpu_layers": "999"
+      },
+      "load_s": 3.4,
+      "launch": "2026-11-15 19:00:28 - lmloader - INFO - Launch config for LFM3-1.7B-SR-NVFP4.gguf: port=8100, engine=lfm3-b12212, ctx=65536, gpu_layers=999, threads=8, kv=q4_0/q4_0, batch=2048, ubatch=512, reasoning_budget=0, repeat_penalty=1.1, dry=0.8, jinja=False",
+      "warmup": {
+        "wall_s": 1.35,
+        "endpoint": "/v1/chat/completions",
+        "usage": {
+          "completion_tokens": 256,
+          "prompt_tokens": 29,
+          "total_tokens": 285,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 256.8,
+        "prefill_tps": 344.8,
+        "predicted_n": 256,
+        "prompt_n": 29,
+        "draft_n": null,
+        "draft_accepted": null,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "256",
+          "256.8"
+        ],
+        "log_mtp": null
+      },
+      "runs": [
+        {
+          "wall_s": 0.98,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 175,
+            "prompt_tokens": 29,
+            "total_tokens": 204,
+            "prompt_tokens_details": {
+              "cached_tokens": 1
+            }
+          },
+          "decode_tps": 257.27,
+          "prefill_tps": 1344.73,
+          "predicted_n": 175,
+          "prompt_n": 28,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "175",
+            "257.3"
+          ],
+          "log_mtp": null
+        },
+        {
+          "wall_s": 1.06,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 193,
+            "prompt_tokens": 29,
+            "total_tokens": 222,
+            "prompt_tokens_details": {
+              "cached_tokens": 1
+            }
+          },
+          "decode_tps": 248.38,
+          "prefill_tps": 1440.26,
+          "predicted_n": 193,
+          "prompt_n": 28,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "193",
+            "248.4"
+          ],
+          "log_mtp": null
+        }
+      ],
+      "median_decode_tps": 252.82,
+      "min_decode_tps": 248.38,
+      "max_decode_tps": 257.27,
+      "median_prefill_tps": 1392.49,
+      "baseline": {
+        "all_median": 219.86,
+        "all_high": 298.25,
+        "recent_median": 290.99,
+        "recent_n": 4
+      }
+    },
+    "zhishu-router-v4c-Q8_0.gguf": {
+      "model": "zhishu-router-v4c-Q8_0.gguf",
+      "max_tokens": 256,
+      "rounds": 2,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 23452,
+        "engine_slot": "primary",
+        "vram_mib": {
+          "weights": 604.15,
+          "kv": 448.0,
+          "compute": 30.01
+        },
+        "ctx_size": "4096",
+        "gpu_layers": "999"
+      },
+      "load_s": 30.3,
+      "launch": "2026-11-15 19:00:38 - lmloader - INFO - Launch config for zhishu-router-v4c-Q8_0.gguf: port=8100, engine=primary, ctx=4096, gpu_layers=999, threads=8, kv=f16/f16, batch=2048, ubatch=512, reasoning_budget=0, repeat_penalty=1.0, dry=0.0, jinja=True",
+      "warmup": {
+        "wall_s": 16.3,
+        "endpoint": "/v1/chat/completions",
+        "usage": {
+          "completion_tokens": 188,
+          "prompt_tokens": 29,
+          "total_tokens": 217,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 100.17,
+        "prefill_tps": 2.04,
+        "predicted_n": 188,
+        "prompt_n": 29,
+        "draft_n": null,
+        "draft_accepted": null,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "188",
+          "100.2"
+        ],
+        "log_mtp": null
+      },
+      "runs": [
+        {
+          "wall_s": 0.75,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 256,
+            "prompt_tokens": 29,
+            "total_tokens": 285,
+            "prompt_tokens_details": {
+              "cached_tokens": 28
+            }
+          },
+          "decode_tps": 469.91,
+          "prefill_tps": 335.12,
+          "predicted_n": 256,
+          "prompt_n": 1,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "256",
+            "469.9"
+          ],
+          "log_mtp": null
+        },
+        {
+          "wall_s": 0.64,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 188,
+            "prompt_tokens": 29,
+            "total_tokens": 217,
+            "prompt_tokens_details": {
+              "cached_tokens": 28
+            }
+          },
+          "decode_tps": 447.1,
+          "prefill_tps": 128.65,
+          "predicted_n": 188,
+          "prompt_n": 1,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "188",
+            "447.1"
+          ],
+          "log_mtp": null
+        }
+      ],
+      "median_decode_tps": 458.5,
+      "min_decode_tps": 447.1,
+      "max_decode_tps": 469.91,
+      "median_prefill_tps": 231.88,
+      "baseline": {
+        "all_median": 353.82,
+        "all_high": 451.93,
+        "recent_median": null,
+        "recent_n": 0
+      }
+    },
+    "zhishu-router-v4e4-NVFP4.gguf": {
+      "model": "zhishu-router-v4e4-NVFP4.gguf",
+      "max_tokens": 256,
+      "rounds": 2,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 28004,
+        "engine_slot": "primary",
+        "vram_mib": {
+          "weights": 613.75,
+          "kv": 448.0,
+          "compute": 30.01
+        },
+        "ctx_size": "4096",
+        "gpu_layers": "999"
+      },
+      "load_s": 40.8,
+      "launch": "2026-11-15 19:01:30 - lmloader - INFO - Launch config for zhishu-router-v4e4-NVFP4.gguf: port=8100, engine=primary, ctx=4096, gpu_layers=999, threads=8, kv=f16/f16, batch=2048, ubatch=512, reasoning_budget=0, repeat_penalty=1.0, dry=0.0, jinja=True",
+      "warmup": {
+        "wall_s": 30.02,
+        "endpoint": "/v1/chat/completions",
+        "usage": {
+          "completion_tokens": 253,
+          "prompt_tokens": 29,
+          "total_tokens": 282,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 110.61,
+        "prefill_tps": 1.05,
+        "predicted_n": 253,
+        "prompt_n": 29,
+        "draft_n": null,
+        "draft_accepted": null,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "253",
+          "110.6"
+        ],
+        "log_mtp": null
+      },
+      "runs": [
+        {
+          "wall_s": 0.64,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 147,
+            "prompt_tokens": 29,
+            "total_tokens": 176,
+            "prompt_tokens_details": {
+              "cached_tokens": 28
+            }
+          },
+          "decode_tps": 361.73,
+          "prefill_tps": 138.83,
+          "predicted_n": 147,
+          "prompt_n": 1,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "147",
+            "361.7"
+          ],
+          "log_mtp": null
+        },
+        {
+          "wall_s": 0.77,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 218,
+            "prompt_tokens": 29,
+            "total_tokens": 247,
+            "prompt_tokens_details": {
+              "cached_tokens": 28
+            }
+          },
+          "decode_tps": 390.58,
+          "prefill_tps": 312.11,
+          "predicted_n": 218,
+          "prompt_n": 1,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "218",
+            "390.6"
+          ],
+          "log_mtp": null
+        }
+      ],
+      "median_decode_tps": 376.15,
+      "min_decode_tps": 361.73,
+      "max_decode_tps": 390.58,
+      "median_prefill_tps": 225.47,
+      "baseline": {
+        "all_median": 249.27,
+        "all_high": 395.64,
+        "recent_median": null,
+        "recent_n": 0
+      }
+    },
+    "chinese-decision-0.8b-Q8_0.gguf": {
+      "model": "chinese-decision-0.8b-Q8_0.gguf",
+      "max_tokens": 256,
+      "rounds": 2,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 19756,
+        "engine_slot": "primary",
+        "vram_mib": {
+          "weights": 763.78,
+          "kv": 216.0,
+          "recurrent": 19.27,
+          "compute": 220.02
+        },
+        "ctx_size": "65536",
+        "gpu_layers": "999"
+      },
+      "load_s": 21.6,
+      "launch": "2026-11-15 19:02:46 - lmloader - INFO - Launch config for chinese-decision-0.8b-Q8_0.gguf: port=8100, engine=primary, ctx=65536, gpu_layers=999, threads=8, kv=q4_0/q4_0, batch=2048, ubatch=512, reasoning_budget=0, repeat_penalty=1.1, dry=0.8, jinja=False",
+      "warmup": {
+        "wall_s": 36.02,
+        "endpoint": "/v1/chat/completions",
+        "usage": {
+          "completion_tokens": 64,
+          "prompt_tokens": 28,
+          "total_tokens": 92,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 240.02,
+        "prefill_tps": 0.79,
+        "predicted_n": 64,
+        "prompt_n": 28,
+        "draft_n": null,
+        "draft_accepted": null,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "64",
+          "240.0"
+        ],
+        "log_mtp": null
+      },
+      "runs": [
+        {
+          "wall_s": 0.49,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 52,
+            "prompt_tokens": 28,
+            "total_tokens": 80,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 225.37,
+          "prefill_tps": 192.72,
+          "predicted_n": 52,
+          "prompt_n": 4,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "52",
+            "225.4"
+          ],
+          "log_mtp": null
+        },
+        {
+          "wall_s": 0.83,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 135,
+            "prompt_tokens": 28,
+            "total_tokens": 163,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 247.65,
+          "prefill_tps": 196.03,
+          "predicted_n": 135,
+          "prompt_n": 4,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "135",
+            "247.7"
+          ],
+          "log_mtp": null
+        }
+      ],
+      "median_decode_tps": 236.51,
+      "min_decode_tps": 225.37,
+      "max_decode_tps": 247.65,
+      "median_prefill_tps": 194.38,
+      "baseline": {
+        "all_median": 218.5,
+        "all_high": 284.12,
+        "recent_median": null,
+        "recent_n": 0
+      }
+    },
+    "zhishu-router-0.5b-v3b-f16.gguf": {
+      "model": "zhishu-router-0.5b-v3b-f16.gguf",
+      "max_tokens": 256,
+      "rounds": 2,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 5028,
+        "engine_slot": "primary",
+        "vram_mib": {
+          "weights": 942.43,
+          "kv": 108.01,
+          "compute": 67.51
+        },
+        "ctx_size": "32768",
+        "gpu_layers": "999"
+      },
+      "load_s": 19.9,
+      "launch": "2026-11-15 19:30:08 - lmloader - INFO - Launch config for zhishu-router-0.5b-v3b-f16.gguf: port=8100, engine=primary, ctx=32768, gpu_layers=999, threads=8, kv=q4_0/q4_0, batch=2048, ubatch=512, reasoning_budget=0, repeat_penalty=1.1, dry=0.8, jinja=False",
+      "warmup": {
+        "wall_s": 14.29,
+        "endpoint": "/v1/completions",
+        "usage": {
+          "completion_tokens": 256,
+          "prompt_tokens": 17,
+          "total_tokens": 273,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 291.01,
+        "prefill_tps": 210.5,
+        "predicted_n": 256,
+        "prompt_n": 17,
+        "draft_n": null,
+        "draft_accepted": null,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "256",
+          "291.0"
+        ],
+        "log_mtp": null
+      },
+      "runs": [
+        {
+          "wall_s": 1.42,
+          "endpoint": "/v1/completions",
+          "usage": {
+            "completion_tokens": 256,
+            "prompt_tokens": 17,
+            "total_tokens": 273,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "decode_tps": 355.64,
+          "prefill_tps": 1432.91,
+          "predicted_n": 256,
+          "prompt_n": 17,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "256",
+            "355.6"
+          ],
+          "log_mtp": null
+        },
+        {
+          "wall_s": 1.37,
+          "endpoint": "/v1/completions",
+          "usage": {
+            "completion_tokens": 256,
+            "prompt_tokens": 17,
+            "total_tokens": 273,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "decode_tps": 351.74,
+          "prefill_tps": 1343.02,
+          "predicted_n": 256,
+          "prompt_n": 17,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "256",
+            "351.7"
+          ],
+          "log_mtp": null
+        }
+      ],
+      "median_decode_tps": 353.69,
+      "min_decode_tps": 351.74,
+      "max_decode_tps": 355.64,
+      "median_prefill_tps": 1387.97,
+      "baseline": {
+        "all_median": 33.97,
+        "all_high": 302.2,
+        "recent_median": 261.45,
+        "recent_n": 3
+      }
+    },
+    "zhishu-router-0.5b-hf": {
+      "ok": false,
+      "error": "TIMEOUT after 480s",
+      "baseline": {}
+    },
+    "Qwen3.8-27B-Coder390-EfficientThink-Q2LynnStyle-MTP.gguf": {
+      "model": "Qwen3.8-27B-Coder390-EfficientThink-Q2LynnStyle-MTP.gguf",
+      "max_tokens": 128,
+      "rounds": 2,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 9104,
+        "engine_slot": "primary",
+        "vram_mib": {
+          "weights": 10997.85,
+          "kv": 819.34,
+          "recurrent": 420.82,
+          "compute": 735.53
+        },
+        "ctx_size": "40000",
+        "gpu_layers": "62"
+      },
+      "load_s": 229.6,
+      "launch": "2026-11-15 19:19:26 - lmloader - INFO - Launch config for Qwen3.8-27B-Coder390-EfficientThink-Q2LynnStyle-MTP.gguf: port=8100, engine=primary, ctx=40000, gpu_layers=62, threads=16, kv=q4_0/q4_0, batch=2048, ubatch=512, reasoning_budget=0, repeat_penalty=1.1, dry=0.8, jinja=False",
+      "warmup": {
+        "wall_s": 51.9,
+        "endpoint": "/v1/chat/completions",
+        "usage": {
+          "completion_tokens": 128,
+          "prompt_tokens": 28,
+          "total_tokens": 156,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 9.08,
+        "prefill_tps": 0.74,
+        "predicted_n": 128,
+        "prompt_n": 28,
+        "draft_n": 128,
+        "draft_accepted": 62,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "128",
+          "9.1"
+        ],
+        "log_mtp": [
+          "48.4",
+          "62",
+          "128"
+        ]
+      },
+      "runs": [
+        {
+          "wall_s": 5.7,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 128,
+            "prompt_tokens": 28,
+            "total_tokens": 156,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 23.93,
+          "prefill_tps": 28.13,
+          "predicted_n": 128,
+          "prompt_n": 4,
+          "draft_n": 145,
+          "draft_accepted": 54,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "128",
+            "23.9"
+          ],
+          "log_mtp": [
+            "37.2",
+            "54",
+            "145"
+          ]
+        },
+        {
+          "wall_s": 5.2,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 128,
+            "prompt_tokens": 28,
+            "total_tokens": 156,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 26.3,
+          "prefill_tps": 27.79,
+          "predicted_n": 128,
+          "prompt_n": 4,
+          "draft_n": 129,
+          "draft_accepted": 61,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "128",
+            "26.3"
+          ],
+          "log_mtp": [
+            "47.3",
+            "61",
+            "129"
+          ]
+        }
+      ],
+      "median_decode_tps": 25.12,
+      "min_decode_tps": 23.93,
+      "max_decode_tps": 26.3,
+      "median_prefill_tps": 27.96,
+      "baseline": {
+        "all_median": 37.74,
+        "all_high": 60.13,
+        "recent_median": 43.48,
+        "recent_n": 16
+      }
+    },
+    "Qwen3.8-27B-NVFP4-MTP-LOW.gguf": {
+      "model": "Qwen3.8-27B-NVFP4-MTP-LOW.gguf",
+      "max_tokens": 128,
+      "rounds": 2,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 18956,
+        "engine_slot": "primary",
+        "vram_mib": {
+          "weights": 14160.32,
+          "kv": 346.5,
+          "recurrent": 448.88,
+          "compute": 621.64
+        },
+        "ctx_size": "16000",
+        "gpu_layers": "66"
+      },
+      "load_s": 52.9,
+      "launch": "2026-11-15 19:21:25 - lmloader - INFO - Launch config for Qwen3.8-27B-NVFP4-MTP-LOW.gguf: port=8100, engine=primary, ctx=16000, gpu_layers=66, threads=8, kv=q4_0/q4_0, batch=1600, ubatch=512, reasoning_budget=0, repeat_penalty=1.1, dry=0.8, jinja=False",
+      "warmup": {
+        "wall_s": 60.19,
+        "endpoint": "/v1/chat/completions",
+        "usage": {
+          "completion_tokens": 128,
+          "prompt_tokens": 28,
+          "total_tokens": 156,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 5.73,
+        "prefill_tps": 0.74,
+        "predicted_n": 128,
+        "prompt_n": 28,
+        "draft_n": 139,
+        "draft_accepted": 57,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "128",
+          "5.7"
+        ],
+        "log_mtp": [
+          "41.0",
+          "57",
+          "139"
+        ]
+      },
+      "runs": [
+        {
+          "wall_s": 28.82,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 128,
+            "prompt_tokens": 28,
+            "total_tokens": 156,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 4.48,
+          "prefill_tps": 35.56,
+          "predicted_n": 128,
+          "prompt_n": 4,
+          "draft_n": 132,
+          "draft_accepted": 60,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "128",
+            "4.5"
+          ],
+          "log_mtp": [
+            "45.5",
+            "60",
+            "132"
+          ]
+        },
+        {
+          "wall_s": 31.45,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 128,
+            "prompt_tokens": 28,
+            "total_tokens": 156,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 4.12,
+          "prefill_tps": 13.12,
+          "predicted_n": 128,
+          "prompt_n": 4,
+          "draft_n": 124,
+          "draft_accepted": 64,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "128",
+            "4.1"
+          ],
+          "log_mtp": [
+            "51.6",
+            "64",
+            "124"
+          ]
+        }
+      ],
+      "median_decode_tps": 4.3,
+      "min_decode_tps": 4.12,
+      "max_decode_tps": 4.48,
+      "median_prefill_tps": 24.34,
+      "baseline": {
+        "all_median": 13.44,
+        "all_high": 54.35,
+        "recent_median": 20.49,
+        "recent_n": 20
+      }
+    },
+    "local_model.gguf": {
+      "model": "local_model.gguf",
+      "max_tokens": 128,
+      "rounds": 2,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 36056,
+        "engine_slot": "primary",
+        "vram_mib": {
+          "weights": 4500.76,
+          "kv": 976.0,
+          "recurrent": 188.44,
+          "compute": 741.52
+        },
+        "ctx_size": "131072",
+        "gpu_layers": "999"
+      },
+      "load_s": 56.7,
+      "launch": "2026-11-15 19:24:24 - lmloader - INFO - Launch config for local_model.gguf: port=8100, engine=primary, ctx=131072, gpu_layers=999, threads=8, kv=q4_0/q4_0, batch=1310, ubatch=512, reasoning_budget=0, repeat_penalty=1.1, dry=0.8, jinja=False",
+      "warmup": {
+        "wall_s": 62.03,
+        "endpoint": "/v1/chat/completions",
+        "usage": {
+          "completion_tokens": 128,
+          "prompt_tokens": 28,
+          "total_tokens": 156,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 7.36,
+        "prefill_tps": 0.63,
+        "predicted_n": 128,
+        "prompt_n": 28,
+        "draft_n": 130,
+        "draft_accepted": 61,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "128",
+          "7.4"
+        ],
+        "log_mtp": [
+          "46.9",
+          "61",
+          "130"
+        ]
+      },
+      "runs": [
+        {
+          "wall_s": 3.74,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 128,
+            "prompt_tokens": 28,
+            "total_tokens": 156,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 37.45,
+          "prefill_tps": 46.77,
+          "predicted_n": 128,
+          "prompt_n": 4,
+          "draft_n": 138,
+          "draft_accepted": 57,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "128",
+            "37.5"
+          ],
+          "log_mtp": [
+            "41.3",
+            "57",
+            "138"
+          ]
+        },
+        {
+          "wall_s": 3.96,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 128,
+            "prompt_tokens": 28,
+            "total_tokens": 156,
+            "prompt_tokens_details": {
+              "cached_tokens": 24
+            }
+          },
+          "decode_tps": 35.26,
+          "prefill_tps": 45.2,
+          "predicted_n": 128,
+          "prompt_n": 4,
+          "draft_n": 143,
+          "draft_accepted": 54,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "128",
+            "35.3"
+          ],
+          "log_mtp": [
+            "37.8",
+            "54",
+            "143"
+          ]
+        }
+      ],
+      "median_decode_tps": 36.36,
+      "min_decode_tps": 35.26,
+      "max_decode_tps": 37.45,
+      "median_prefill_tps": 45.98,
+      "baseline": {
+        "all_median": 47.44,
+        "all_high": 98.92,
+        "recent_median": 41.48,
+        "recent_n": 20
+      }
+    },
+    "flint-nvfp4.gguf": {
+      "model": "flint-nvfp4.gguf",
+      "max_tokens": 128,
+      "rounds": 2,
+      "ok": true,
+      "instance": {
+        "port": 8100,
+        "pid": 13980,
+        "engine_slot": "flint-b11910",
+        "vram_mib": {
+          "weights": 13004.15,
+          "kv": 87.61,
+          "compute": 199.43
+        },
+        "ctx_size": "8192",
+        "gpu_layers": "999"
+      },
+      "load_s": 13.5,
+      "launch": "2026-11-15 19:26:36 - lmloader - INFO - Launch config for flint-nvfp4.gguf: port=8100, engine=flint-b11910, ctx=8192, gpu_layers=999, threads=8, kv=q4_0/q4_0, batch=819, ubatch=512, reasoning_budget=0, repeat_penalty=1.1, dry=0.8, jinja=False",
+      "warmup": {
+        "wall_s": 8.16,
+        "endpoint": "/v1/chat/completions",
+        "usage": {
+          "completion_tokens": 128,
+          "prompt_tokens": 20,
+          "total_tokens": 148,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "decode_tps": 19.14,
+        "prefill_tps": 16.18,
+        "predicted_n": 128,
+        "prompt_n": 20,
+        "draft_n": null,
+        "draft_accepted": null,
+        "speed_source": "response.timings",
+        "log_gen": [
+          "128",
+          "19.1"
+        ],
+        "log_mtp": null
+      },
+      "runs": [
+        {
+          "wall_s": 3.6,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 128,
+            "prompt_tokens": 20,
+            "total_tokens": 148,
+            "prompt_tokens_details": {
+              "cached_tokens": 15
+            }
+          },
+          "decode_tps": 41.37,
+          "prefill_tps": 25.14,
+          "predicted_n": 128,
+          "prompt_n": 5,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "128",
+            "41.4"
+          ],
+          "log_mtp": null
+        },
+        {
+          "wall_s": 2.94,
+          "endpoint": "/v1/chat/completions",
+          "usage": {
+            "completion_tokens": 128,
+            "prompt_tokens": 20,
+            "total_tokens": 148,
+            "prompt_tokens_details": {
+              "cached_tokens": 15
+            }
+          },
+          "decode_tps": 48.51,
+          "prefill_tps": 55.41,
+          "predicted_n": 128,
+          "prompt_n": 5,
+          "draft_n": null,
+          "draft_accepted": null,
+          "speed_source": "response.timings",
+          "log_gen": [
+            "128",
+            "48.5"
+          ],
+          "log_mtp": null
+        }
+      ],
+      "median_decode_tps": 44.94,
+      "min_decode_tps": 41.37,
+      "max_decode_tps": 48.51,
+      "median_prefill_tps": 40.27,
+      "baseline": {
+        "all_median": 54.66,
+        "all_high": 75.36,
+        "recent_median": 56.73,
+        "recent_n": 17
+      }
+    }
+  }
+}

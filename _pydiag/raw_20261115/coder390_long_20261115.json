@@ -1,0 +1,119 @@
+{
+  "ts": "2026-11-15 23:11:28",
+  "results": [
+    {
+      "tag": "L_spec2",
+      "spec_draft_max": 2,
+      "label": "spec=2 长生成复核",
+      "ok": true,
+      "load_s": 46.8,
+      "vram_mib": 15761,
+      "runs": [
+        {
+          "wall_ms": 30443,
+          "decode": 67.65070292947043,
+          "prefill": 40.041643309041405,
+          "n": 2048,
+          "draft_n": 1538,
+          "draft_acc": 1277
+        },
+        {
+          "wall_ms": 28100,
+          "decode": 73.48292667096746,
+          "prefill": 38.73454249663494,
+          "n": 2048,
+          "draft_n": 1538,
+          "draft_acc": 1277
+        },
+        {
+          "wall_ms": 28134,
+          "decode": 73.13749230439588,
+          "prefill": 35.147531764581835,
+          "n": 2048,
+          "draft_n": 1538,
+          "draft_acc": 1277
+        }
+      ],
+      "median_decode": 73.14,
+      "max_decode": 73.48,
+      "min_decode": 67.65,
+      "acc_pct": 83.0
+    },
+    {
+      "tag": "L_spec1",
+      "spec_draft_max": 1,
+      "label": "spec=1 长生成",
+      "ok": true,
+      "load_s": 48.6,
+      "vram_mib": 15442,
+      "runs": [
+        {
+          "wall_ms": 34979,
+          "decode": 58.793118304276646,
+          "prefill": 39.842224789832265,
+          "n": 2048,
+          "draft_n": 1063,
+          "draft_acc": 983
+        },
+        {
+          "wall_ms": 33493,
+          "decode": 61.438761327340174,
+          "prefill": 46.93733865289838,
+          "n": 2048,
+          "draft_n": 1063,
+          "draft_acc": 983
+        },
+        {
+          "wall_ms": 36417,
+          "decode": 56.408063481695265,
+          "prefill": 41.05258836569645,
+          "n": 2048,
+          "draft_n": 1063,
+          "draft_acc": 983
+        }
+      ],
+      "median_decode": 58.79,
+      "max_decode": 61.44,
+      "min_decode": 56.41,
+      "acc_pct": 92.5
+    },
+    {
+      "tag": "L_spec3",
+      "spec_draft_max": 3,
+      "label": "spec=3 长生成",
+      "ok": true,
+      "load_s": 52.8,
+      "vram_mib": 15770,
+      "runs": [
+        {
+          "wall_ms": 36189,
+          "decode": 56.88086299078466,
+          "prefill": 29.211366142566074,
+          "n": 2048,
+          "draft_n": 2133,
+          "draft_acc": 1336
+        },
+        {
+          "wall_ms": 35475,
+          "decode": 58.008491683716166,
+          "prefill": 44.88934775777708,
+          "n": 2048,
+          "draft_n": 2133,
+          "draft_acc": 1336
+        },
+        {
+          "wall_ms": 34994,
+          "decode": 58.72009470487028,
+          "prefill": 40.94710657508164,
+          "n": 2048,
+          "draft_n": 2133,
+          "draft_acc": 1336
+        }
+      ],
+      "median_decode": 58.01,
+      "max_decode": 58.72,
+      "min_decode": 56.88,
+      "acc_pct": 62.6
+    }
+  ]
+}

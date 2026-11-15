@@ -1,0 +1,135 @@
+{
+  "ts": "2026-11-15 21:30:49",
+  "model": "E:\\lmloader-models\\flint-nvfp4\\flint-nvfp4.gguf",
+  "max_tokens": 512,
+  "results": [
+    {
+      "n_cpu_moe": 20,
+      "moe_cache_mib": 0,
+      "label": "基线：自动解出的 20 层，无专家缓存",
+      "ok": true,
+      "load_s": 42.6,
+      "vram_mib": 15242,
+      "runs": [
+        {
+          "wall_ms": 10089,
+          "decode": 51.24284969208663,
+          "prefill": 57.35720922762782,
+          "n": 512
+        },
+        {
+          "wall_ms": 9601,
+          "decode": 53.817424755130716,
+          "prefill": 61.78713097636024,
+          "n": 512
+        },
+        {
+          "wall_ms": 9634,
+          "decode": 53.72923472851648,
+          "prefill": 62.052446727974484,
+          "n": 512
+        }
+      ],
+      "median_decode": 53.73,
+      "max_decode": 53.82,
+      "min_decode": 51.24,
+      "rel_spread_pct": 4.8
+    },
+    {
+      "n_cpu_moe": 20,
+      "moe_cache_mib": 2048,
+      "label": "20 层 + 2GB 专家缓存",
+      "ok": true,
+      "load_s": 40.6,
+      "vram_mib": 15598,
+      "runs": [
+        {
+          "wall_ms": 36975,
+          "decode": 14.076365633349408,
+          "prefill": 8.025746595077006,
+          "n": 512
+        },
+        {
+          "wall_ms": 36150,
+          "decode": 14.39871501471515,
+          "prefill": 7.891937281196038,
+          "n": 512
+        },
+        {
+          "wall_ms": 36051,
+          "decode": 14.407682954735513,
+          "prefill": 8.846426043878273,
+          "n": 512
+        }
+      ],
+      "median_decode": 14.4,
+      "max_decode": 14.41,
+      "min_decode": 14.08,
+      "rel_spread_pct": 2.3
+    },
+    {
+      "n_cpu_moe": 26,
+      "moe_cache_mib": 4096,
+      "label": "26 层 + 4GB 专家缓存",
+      "ok": true,
+      "load_s": 38.6,
+      "vram_mib": 15809,
+      "runs": [
+        {
+          "wall_ms": 34465,
+          "decode": 15.101855364891264,
+          "prefill": 8.669808605305228,
+          "n": 512
+        },
+        {
+          "wall_ms": 32876,
+          "decode": 15.80194858126333,
+          "prefill": 9.747633761904297,
+          "n": 512
+        },
+        {
+          "wall_ms": 32734,
+          "decode": 15.872430634760242,
+          "prefill": 9.884841595413434,
+          "n": 512
+        }
+      ],
+      "median_decode": 15.8,
+      "max_decode": 15.87,
+      "min_decode": 15.1,
+      "rel_spread_pct": 4.9
+    },
+    {
+      "n_cpu_moe": 32,
+      "moe_cache_mib": 6144,
+      "label": "32 层 + 6GB 专家缓存",
+      "ok": true,
+      "load_s": 36.7,
+      "vram_mib": 15604,
+      "runs": [
+        {
+          "wall_ms": 11653,
+          "decode": 44.501507782495096,
+          "prefill": 35.5679490097883,
+          "n": 512
+        },
+        {
+          "wall_ms": 9813,
+          "decode": 53.08373933910225,
+          "prefill": 31.15769532759201,
+          "n": 512
+        },
+        {
+          "wall_ms": 9034,
+          "decode": 57.54781874621885,
+          "prefill": 40.582768556470924,
+          "n": 512
+        }
+      ],
+      "median_decode": 53.08,
+      "max_decode": 57.55,
+      "min_decode": 44.5,
+      "rel_spread_pct": 24.6
+    }
+  ]
+}

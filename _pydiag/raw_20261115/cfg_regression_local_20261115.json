@@ -1,0 +1,182 @@
+{
+  "ts": "2026-11-15 23:26:11",
+  "which": "local",
+  "results": [
+    {
+      "tag": "local_cur512",
+      "label": "当前配置 33层+8192 cache / gen=512",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 512,
+          "runs": [
+            {
+              "wall_ms": 6999,
+              "decode": 74.00838539627725,
+              "prefill": 88.29827156133419,
+              "n": 512
+            },
+            {
+              "wall_ms": 4455,
+              "decode": 118.06825546643314,
+              "prefill": 77.02528354932507,
+              "n": 512
+            },
+            {
+              "wall_ms": 4746,
+              "decode": 110.81488189649153,
+              "prefill": 42.3580739783762,
+              "n": 512
+            }
+          ],
+          "median": 110.81,
+          "max": 118.07,
+          "min": 74.01
+        }
+      ],
+      "flags": {
+        "--port": "8199",
+        "--host": "127.0.0.1",
+        "--n-gpu-layers": "999",
+        "--n-cpu-moe": "33",
+        "--moe-cache-mib": "8192",
+        "-c": "131072",
+        "--cache-type-k": "q4_0",
+        "--cache-type-v": "q4_0",
+        "--flash-attn": "on",
+        "--parallel": "1",
+        "--threads": "8",
+        "--cache-ram": "1024",
+        "--reasoning-budget": "0",
+        "-b": "1310",
+        "-ub": "512",
+        "--repeat-penalty": "1.1",
+        "--dry-multiplier": "0.8",
+        "--dry-base": "1.75",
+        "--dry-allowed-length": "2",
+        "--dry-penalty-last-n": "64",
+        "--spec-type": "draft-mtp",
+        "--spec-draft-n-max": "2"
+      },
+      "load_s": 52.7,
+      "vram_mib": 15586
+    },
+    {
+      "tag": "local_cur2048",
+      "label": "当前配置 33层+8192 cache / gen=2048",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 2048,
+          "runs": [
+            {
+              "wall_ms": 15632,
+              "decode": 131.9160467460977,
+              "prefill": 67.74149844194554,
+              "n": 2048
+            },
+            {
+              "wall_ms": 15385,
+              "decode": 134.0449480803382,
+              "prefill": 68.9595724506508,
+              "n": 2048
+            },
+            {
+              "wall_ms": 15591,
+              "decode": 132.25395498765394,
+              "prefill": 50.814944675228986,
+              "n": 2048
+            }
+          ],
+          "median": 132.25,
+          "max": 134.04,
+          "min": 131.92
+        }
+      ],
+      "flags": {
+        "--port": "8199",
+        "--host": "127.0.0.1",
+        "--n-gpu-layers": "999",
+        "--n-cpu-moe": "33",
+        "--moe-cache-mib": "8192",
+        "-c": "131072",
+        "--cache-type-k": "q4_0",
+        "--cache-type-v": "q4_0",
+        "--flash-attn": "on",
+        "--parallel": "1",
+        "--threads": "8",
+        "--cache-ram": "1024",
+        "--reasoning-budget": "0",
+        "-b": "1310",
+        "-ub": "512",
+        "--repeat-penalty": "1.1",
+        "--dry-multiplier": "0.8",
+        "--dry-base": "1.75",
+        "--dry-allowed-length": "2",
+        "--dry-penalty-last-n": "64",
+        "--spec-type": "draft-mtp",
+        "--spec-draft-n-max": "2"
+      },
+      "load_s": 46.7,
+      "vram_mib": 15778
+    },
+    {
+      "tag": "local_no16_2048",
+      "label": "对照：16 层 / 无 cache / gen=2048",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 2048,
+          "runs": [
+            {
+              "wall_ms": 25667,
+              "decode": 80.06799090596598,
+              "prefill": 66.45401382243487,
+              "n": 2048
+            },
+            {
+              "wall_ms": 26987,
+              "decode": 76.17966462191069,
+              "prefill": 60.93752380372023,
+              "n": 2048
+            },
+            {
+              "wall_ms": 25585,
+              "decode": 80.31484360341904,
+              "prefill": 58.30053927998834,
+              "n": 2048
+            }
+          ],
+          "median": 80.07,
+          "max": 80.31,
+          "min": 76.18
+        }
+      ],
+      "flags": {
+        "--port": "8199",
+        "--host": "127.0.0.1",
+        "--n-gpu-layers": "999",
+        "--n-cpu-moe": "16",
+        "-c": "131072",
+        "--cache-type-k": "q4_0",
+        "--cache-type-v": "q4_0",
+        "--flash-attn": "on",
+        "--parallel": "1",
+        "--threads": "8",
+        "--cache-ram": "1024",
+        "--reasoning-budget": "0",
+        "-b": "1310",
+        "-ub": "512",
+        "--repeat-penalty": "1.1",
+        "--dry-multiplier": "0.8",
+        "--dry-base": "1.75",
+        "--dry-allowed-length": "2",
+        "--dry-penalty-last-n": "64",
+        "--spec-type": "draft-mtp",
+        "--spec-draft-n-max": "2"
+      },
+      "load_s": 54.7,
+      "vram_mib": 13257
+    }
+  ]
+}

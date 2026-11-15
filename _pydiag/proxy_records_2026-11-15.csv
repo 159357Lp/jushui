@@ -1,0 +1,17 @@
+﻿模型,场景,链路,轮次,墙钟ms,TTFTms,总ms,prefill_tps,chunks,gap_p50_ms,gap_p95_ms
+zhishu-router-0.5b-v3b-f16.gguf,nonstream,direct-8100,1,41.9,,,194.9,,,
+zhishu-router-0.5b-v3b-f16.gguf,nonstream,direct-8100,2,42.8,,,263.2,,,
+zhishu-router-0.5b-v3b-f16.gguf,nonstream,direct-8100,3,37.6,,,261.5,,,
+zhishu-router-0.5b-v3b-f16.gguf,nonstream,direct-8100,4,22.2,,,258.7,,,
+zhishu-router-0.5b-v3b-f16.gguf,nonstream,direct-8100,5,22.5,,,257.2,,,
+zhishu-router-0.5b-v3b-f16.gguf,nonstream,proxy-8900,1,48.0,,,248.4,,,
+zhishu-router-0.5b-v3b-f16.gguf,nonstream,proxy-8900,2,57.6,,,256.3,,,
+zhishu-router-0.5b-v3b-f16.gguf,nonstream,proxy-8900,3,51.5,,,259.2,,,
+zhishu-router-0.5b-v3b-f16.gguf,nonstream,proxy-8900,4,38.7,,,265.2,,,
+zhishu-router-0.5b-v3b-f16.gguf,nonstream,proxy-8900,5,40.1,,,256.4,,,
+zhishu-router-0.5b-v3b-f16.gguf,stream,direct-8100,1,,42.4,42.6,,2,0.05,0.05
+zhishu-router-0.5b-v3b-f16.gguf,stream,direct-8100,2,,26.2,26.4,,2,0.04,0.04
+zhishu-router-0.5b-v3b-f16.gguf,stream,direct-8100,3,,42.4,42.6,,2,0.04,0.04
+zhishu-router-0.5b-v3b-f16.gguf,stream,proxy-8900,1,,49.4,49.8,,2,0.03,0.03
+zhishu-router-0.5b-v3b-f16.gguf,stream,proxy-8900,2,,48.4,48.8,,2,0.14,0.14
+zhishu-router-0.5b-v3b-f16.gguf,stream,proxy-8900,3,,52.7,53.4,,2,0.21,0.21

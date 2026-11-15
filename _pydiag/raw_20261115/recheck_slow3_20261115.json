@@ -1,0 +1,208 @@
+{
+  "ts": "2026-11-15 20:21:25",
+  "results": {
+    "Qwen3.8-27B-NVFP4-MTP-LOW.gguf": {
+      "model": "Qwen3.8-27B-NVFP4-MTP-LOW.gguf",
+      "ok": true,
+      "load_s": 58.8,
+      "vram_mib": {
+        "weights": 12521.38,
+        "kv": 311.06,
+        "recurrent": 392.77,
+        "compute": 645.37
+      },
+      "gpu_layers": "58",
+      "warms": [
+        {
+          "decode": 6.244947800349904,
+          "prefill": 1.5059131006644442,
+          "n": 128,
+          "wall": 65.54
+        },
+        {
+          "decode": 16.680210034052582,
+          "prefill": 20.783431448449296,
+          "n": 128,
+          "wall": 7.89
+        }
+      ],
+      "runs": [
+        {
+          "decode": 16.94242802869914,
+          "prefill": 19.64926069656629,
+          "n": 128,
+          "wall": 7.75
+        },
+        {
+          "decode": 18.010505655582406,
+          "prefill": 20.07800304181746,
+          "n": 128,
+          "wall": 7.31
+        },
+        {
+          "decode": 17.044172724841157,
+          "prefill": 20.54875448861856,
+          "n": 128,
+          "wall": 7.68
+        },
+        {
+          "decode": 16.632637425529655,
+          "prefill": 21.0601689025546,
+          "n": 128,
+          "wall": 7.86
+        },
+        {
+          "decode": 16.089811044806446,
+          "prefill": 21.595473588735803,
+          "n": 128,
+          "wall": 8.12
+        }
+      ],
+      "median_decode": 16.94,
+      "min_decode": 16.09,
+      "max_decode": 18.01,
+      "rel_spread_pct": 11.3,
+      "median_prefill": 20.55,
+      "stable": true,
+      "hist": {
+        "median": 13.14,
+        "high": 54.35
+      }
+    },
+    "local_model.gguf": {
+      "model": "local_model.gguf",
+      "ok": true,
+      "load_s": 54.9,
+      "vram_mib": {
+        "weights": 4500.76,
+        "kv": 976.0,
+        "recurrent": 188.44,
+        "compute": 741.52
+      },
+      "gpu_layers": "999",
+      "warms": [
+        {
+          "decode": 7.277673798729684,
+          "prefill": 0.5984539632383541,
+          "n": 128,
+          "wall": 60.93
+        },
+        {
+          "decode": 39.70629845067273,
+          "prefill": 50.14039310068191,
+          "n": 128,
+          "wall": 3.35
+        }
+      ],
+      "runs": [
+        {
+          "decode": 39.60435560594976,
+          "prefill": 45.03338099366155,
+          "n": 128,
+          "wall": 3.39
+        },
+        {
+          "decode": 39.479136519786664,
+          "prefill": 37.57950413844289,
+          "n": 128,
+          "wall": 3.36
+        },
+        {
+          "decode": 39.35782898496469,
+          "prefill": 44.149623072593016,
+          "n": 128,
+          "wall": 3.36
+        },
+        {
+          "decode": 38.241977164420625,
+          "prefill": 44.249256059382496,
+          "n": 128,
+          "wall": 3.45
+        },
+        {
+          "decode": 39.644621863665584,
+          "prefill": 45.53941436313129,
+          "n": 128,
+          "wall": 3.33
+        }
+      ],
+      "median_decode": 39.48,
+      "min_decode": 38.24,
+      "max_decode": 39.64,
+      "rel_spread_pct": 3.6,
+      "median_prefill": 44.25,
+      "stable": true,
+      "hist": {
+        "median": 47.11,
+        "high": 98.92
+      }
+    },
+    "flint-nvfp4.gguf": {
+      "model": "flint-nvfp4.gguf",
+      "ok": true,
+      "load_s": 13.5,
+      "vram_mib": {
+        "weights": 13436.16,
+        "kv": 87.61,
+        "compute": 199.43
+      },
+      "gpu_layers": "999",
+      "warms": [
+        {
+          "decode": 29.84914664345171,
+          "prefill": 20.56436852993555,
+          "n": 128,
+          "wall": 5.26
+        },
+        {
+          "decode": 43.241741423238935,
+          "prefill": 44.69992937411159,
+          "n": 128,
+          "wall": 3.09
+        }
+      ],
+      "runs": [
+        {
+          "decode": 60.58853893839338,
+          "prefill": 62.38381015358894,
+          "n": 128,
+          "wall": 2.24
+        },
+        {
+          "decode": 61.04739056053521,
+          "prefill": 58.666166048716384,
+          "n": 128,
+          "wall": 2.2
+        },
+        {
+          "decode": 59.237948109423215,
+          "prefill": 60.06222446454527,
+          "n": 128,
+          "wall": 2.27
+        },
+        {
+          "decode": 64.58926567090701,
+          "prefill": 47.66807764176487,
+          "n": 128,
+          "wall": 2.1
+        },
+        {
+          "decode": 66.01480083022709,
+          "prefill": 70.29975816883191,
+          "n": 128,
+          "wall": 2.02
+        }
+      ],
+      "median_decode": 61.05,
+      "min_decode": 59.24,
+      "max_decode": 66.01,
+      "rel_spread_pct": 11.1,
+      "median_prefill": 60.06,
+      "stable": true,
+      "hist": {
+        "median": 54.61,
+        "high": 75.36
+      }
+    }
+  }
+}

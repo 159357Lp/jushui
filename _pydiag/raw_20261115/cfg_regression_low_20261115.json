@@ -1,0 +1,232 @@
+{
+  "ts": "2026-11-15 23:45:17",
+  "which": "low",
+  "results": [
+    {
+      "tag": "low_ngl58",
+      "label": "ngl=58（当前）",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 512,
+          "runs": [
+            {
+              "wall_ms": 31006,
+              "decode": 16.62898244197486,
+              "prefill": 19.423321582223778,
+              "n": 512
+            },
+            {
+              "wall_ms": 24568,
+              "decode": 21.045966408743062,
+              "prefill": 20.98316625487203,
+              "n": 512
+            },
+            {
+              "wall_ms": 25765,
+              "decode": 20.003191898762086,
+              "prefill": 22.717979008587395,
+              "n": 512
+            }
+          ],
+          "median": 20.0,
+          "max": 21.05,
+          "min": 16.63
+        }
+      ],
+      "flags": {
+        "--port": "8199",
+        "--host": "127.0.0.1",
+        "--n-gpu-layers": "58",
+        "-c": "16000",
+        "--cache-type-k": "q4_0",
+        "--cache-type-v": "q4_0",
+        "--flash-attn": "on",
+        "--parallel": "1",
+        "--threads": "8",
+        "--cache-ram": "1024",
+        "--reasoning-budget": "0",
+        "-b": "1600",
+        "-ub": "512",
+        "--mmproj": "D:\\掬水\\lmloader\\models\\esatapedico\\Qwen3.8-27B-NVFP4-MTP-GGUF\\mmproj-BF16.gguf",
+        "--repeat-penalty": "1.1",
+        "--dry-multiplier": "0.8",
+        "--dry-base": "1.75",
+        "--dry-allowed-length": "2",
+        "--dry-penalty-last-n": "64",
+        "--spec-type": "draft-mtp",
+        "--spec-draft-n-max": "2"
+      },
+      "load_s": 56.6,
+      "vram_mib": 15849
+    },
+    {
+      "tag": "low_ngl60",
+      "label": "ngl=60",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 512,
+          "runs": [
+            {
+              "wall_ms": 19274,
+              "decode": 26.853472947569617,
+              "prefill": 25.668009959187863,
+              "n": 512
+            },
+            {
+              "wall_ms": 21428,
+              "decode": 24.14080352782648,
+              "prefill": 24.063768987817717,
+              "n": 512
+            },
+            {
+              "wall_ms": 21949,
+              "decode": 23.501365953658524,
+              "prefill": 22.47582444133529,
+              "n": 512
+            }
+          ],
+          "median": 24.14,
+          "max": 26.85,
+          "min": 23.5
+        }
+      ],
+      "flags": {
+        "--port": "8199",
+        "--host": "127.0.0.1",
+        "--n-gpu-layers": "60",
+        "-c": "16000",
+        "--cache-type-k": "q4_0",
+        "--cache-type-v": "q4_0",
+        "--flash-attn": "on",
+        "--parallel": "1",
+        "--threads": "8",
+        "--cache-ram": "1024",
+        "--reasoning-budget": "0",
+        "-b": "1600",
+        "-ub": "512",
+        "--mmproj": "D:\\掬水\\lmloader\\models\\esatapedico\\Qwen3.8-27B-NVFP4-MTP-GGUF\\mmproj-BF16.gguf",
+        "--repeat-penalty": "1.1",
+        "--dry-multiplier": "0.8",
+        "--dry-base": "1.75",
+        "--dry-allowed-length": "2",
+        "--dry-penalty-last-n": "64",
+        "--spec-type": "draft-mtp",
+        "--spec-draft-n-max": "2"
+      },
+      "load_s": 42.7,
+      "vram_mib": 15859
+    },
+    {
+      "tag": "low_ngl62",
+      "label": "ngl=62",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 512,
+          "runs": [
+            {
+              "wall_ms": 32052,
+              "decode": 16.08320208685055,
+              "prefill": 21.798483915443683,
+              "n": 512
+            },
+            {
+              "wall_ms": 24383,
+              "decode": 21.219065633601296,
+              "prefill": 18.626396397654936,
+              "n": 512
+            },
+            {
+              "wall_ms": 15993,
+              "decode": 32.343727105024385,
+              "prefill": 27.722333111554665,
+              "n": 512
+            }
+          ],
+          "median": 21.22,
+          "max": 32.34,
+          "min": 16.08
+        }
+      ],
+      "flags": {
+        "--port": "8199",
+        "--host": "127.0.0.1",
+        "--n-gpu-layers": "62",
+        "-c": "16000",
+        "--cache-type-k": "q4_0",
+        "--cache-type-v": "q4_0",
+        "--flash-attn": "on",
+        "--parallel": "1",
+        "--threads": "8",
+        "--cache-ram": "1024",
+        "--reasoning-budget": "0",
+        "-b": "1600",
+        "-ub": "512",
+        "--mmproj": "D:\\掬水\\lmloader\\models\\esatapedico\\Qwen3.8-27B-NVFP4-MTP-GGUF\\mmproj-BF16.gguf",
+        "--repeat-penalty": "1.1",
+        "--dry-multiplier": "0.8",
+        "--dry-base": "1.75",
+        "--dry-allowed-length": "2",
+        "--dry-penalty-last-n": "64",
+        "--spec-type": "draft-mtp",
+        "--spec-draft-n-max": "2"
+      },
+      "load_s": 50.6,
+      "vram_mib": 15952
+    },
+    {
+      "tag": "low_ngl62_2048",
+      "label": "ngl=62 / gen=2048",
+      "ok": true,
+      "phases": [
+        {
+          "max_tokens": 2048,
+          "runs": [
+            {
+              "wall_ms": 163463,
+              "decode": 12.541932760486631,
+              "prefill": 20.727858760370406,
+              "n": 2048
+            },
+            {
+              "wall_ms": 135878,
+              "decode": 15.103123938418976,
+              "prefill": 16.11188090097638,
+              "n": 2048
+            }
+          ],
+          "median": 13.82,
+          "max": 15.1,
+          "min": 12.54
+        }
+      ],
+      "flags": {
+        "--port": "8199",
+        "--host": "127.0.0.1",
+        "--n-gpu-layers": "62",
+        "-c": "16000",
+        "--cache-type-k": "q4_0",
+        "--cache-type-v": "q4_0",
+        "--flash-attn": "on",
+        "--parallel": "1",
+        "--threads": "8",
+        "--cache-ram": "1024",
+        "--reasoning-budget": "0",
+        "-b": "1600",
+        "-ub": "512",
+        "--mmproj": "D:\\掬水\\lmloader\\models\\esatapedico\\Qwen3.8-27B-NVFP4-MTP-GGUF\\mmproj-BF16.gguf",
+        "--repeat-penalty": "1.1",
+        "--dry-multiplier": "0.8",
+        "--dry-base": "1.75",
+        "--dry-allowed-length": "2",
+        "--dry-penalty-last-n": "64",
+        "--spec-type": "draft-mtp",
+        "--spec-draft-n-max": "2"
+      },
+      "load_s": 48.7,
+      "vram_mib": 15939
+    }
+  ]
+}

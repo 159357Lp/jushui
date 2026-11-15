@@ -1,0 +1,197 @@
+{
+  "ts": "2026-11-15 20:56:20",
+  "engine": "b12405",
+  "max_tokens": 644,
+  "results": [
+    {
+      "n_cpu_moe": 13,
+      "moe_cache_mib": 0,
+      "label": "基线：复现历史最高配置，无 GPU 缓存",
+      "ok": true,
+      "load_s": 50.7,
+      "vram_mib": 14388,
+      "runs": [
+        {
+          "wall_ms": 7575,
+          "decode": 86.21682579682516,
+          "prefill": 74.45184826713323,
+          "n": 644,
+          "draft": 538,
+          "acc": 374
+        },
+        {
+          "wall_ms": 7443,
+          "decode": 87.66751243774311,
+          "prefill": 69.92273537740796,
+          "n": 644,
+          "draft": 538,
+          "acc": 374
+        },
+        {
+          "wall_ms": 7605,
+          "decode": 85.63477341811398,
+          "prefill": 70.14713361275274,
+          "n": 644,
+          "draft": 538,
+          "acc": 374
+        }
+      ],
+      "median_decode": 86.22,
+      "max_decode": 87.67,
+      "min_decode": 85.63,
+      "rel_spread_pct": 2.4
+    },
+    {
+      "n_cpu_moe": 13,
+      "moe_cache_mib": 1024,
+      "label": "13 层 + 1GB 专家缓存",
+      "ok": true,
+      "load_s": 50.7,
+      "vram_mib": 15461,
+      "runs": [
+        {
+          "wall_ms": 9809,
+          "decode": 66.38412290003428,
+          "prefill": 56.13089725239258,
+          "n": 644,
+          "draft": 571,
+          "acc": 356
+        },
+        {
+          "wall_ms": 9590,
+          "decode": 67.85538466246695,
+          "prefill": 53.28218243819266,
+          "n": 644,
+          "draft": 571,
+          "acc": 356
+        },
+        {
+          "wall_ms": 9868,
+          "decode": 66.05829341326901,
+          "prefill": 44.765763144347204,
+          "n": 644,
+          "draft": 571,
+          "acc": 356
+        }
+      ],
+      "median_decode": 66.38,
+      "max_decode": 67.86,
+      "min_decode": 66.06,
+      "rel_spread_pct": 2.7
+    },
+    {
+      "n_cpu_moe": 13,
+      "moe_cache_mib": 1536,
+      "label": "13 层 + 1.5GB 专家缓存",
+      "ok": true,
+      "load_s": 48.7,
+      "vram_mib": 15791,
+      "runs": [
+        {
+          "wall_ms": 9242,
+          "decode": 70.44260193280039,
+          "prefill": 56.53550429669833,
+          "n": 644,
+          "draft": 571,
+          "acc": 356
+        },
+        {
+          "wall_ms": 9185,
+          "decode": 70.88891167329803,
+          "prefill": 52.70925574530887,
+          "n": 644,
+          "draft": 571,
+          "acc": 356
+        },
+        {
+          "wall_ms": 9184,
+          "decode": 70.75952370367011,
+          "prefill": 57.60783466551451,
+          "n": 644,
+          "draft": 571,
+          "acc": 356
+        }
+      ],
+      "median_decode": 70.76,
+      "max_decode": 70.89,
+      "min_decode": 70.44,
+      "rel_spread_pct": 0.6
+    },
+    {
+      "n_cpu_moe": 17,
+      "moe_cache_mib": 2048,
+      "label": "17 层 + 2GB 专家缓存（腾显存给缓存）",
+      "ok": true,
+      "load_s": 48.7,
+      "vram_mib": 14953,
+      "runs": [
+        {
+          "wall_ms": 7783,
+          "decode": 84.13509190940994,
+          "prefill": 41.98240937047377,
+          "n": 644,
+          "draft": 560,
+          "acc": 363
+        },
+        {
+          "wall_ms": 7825,
+          "decode": 83.78078308581952,
+          "prefill": 42.09595773565843,
+          "n": 644,
+          "draft": 560,
+          "acc": 363
+        },
+        {
+          "wall_ms": 7673,
+          "decode": 84.95829842401696,
+          "prefill": 52.46039240373518,
+          "n": 644,
+          "draft": 560,
+          "acc": 363
+        }
+      ],
+      "median_decode": 84.14,
+      "max_decode": 84.96,
+      "min_decode": 83.78,
+      "rel_spread_pct": 1.4
+    },
+    {
+      "n_cpu_moe": 21,
+      "moe_cache_mib": 3072,
+      "label": "21 层 + 3GB 专家缓存",
+      "ok": true,
+      "load_s": 48.7,
+      "vram_mib": 14626,
+      "runs": [
+        {
+          "wall_ms": 7004,
+          "decode": 93.5881765093386,
+          "prefill": 56.44774350145353,
+          "n": 644,
+          "draft": 554,
+          "acc": 365
+        },
+        {
+          "wall_ms": 6619,
+          "decode": 98.58700141885554,
+          "prefill": 57.83355502862761,
+          "n": 644,
+          "draft": 554,
+          "acc": 365
+        },
+        {
+          "wall_ms": 6397,
+          "decode": 102.22752667733035,
+          "prefill": 52.98364130074839,
+          "n": 644,
+          "draft": 554,
+          "acc": 365
+        }
+      ],
+      "median_decode": 98.59,
+      "max_decode": 102.23,
+      "min_decode": 93.59,
+      "rel_spread_pct": 8.8
+    }
+  ]
+}

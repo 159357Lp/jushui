@@ -1,0 +1,117 @@
+{
+  "model": "zhishu-router-0.5b-v3b-f16.gguf",
+  "nonstream": {
+    "direct-8100": [
+      {
+        "wall_ms": 41.901700002199505,
+        "decode_tps": 0,
+        "prefill_tps": 194.89,
+        "n_pred": 1
+      },
+      {
+        "wall_ms": 42.83289999875706,
+        "decode_tps": 0,
+        "prefill_tps": 263.23,
+        "n_pred": 1
+      },
+      {
+        "wall_ms": 37.63040000194451,
+        "decode_tps": 0,
+        "prefill_tps": 261.51,
+        "n_pred": 1
+      },
+      {
+        "wall_ms": 22.225700002309168,
+        "decode_tps": 0,
+        "prefill_tps": 258.67,
+        "n_pred": 1
+      },
+      {
+        "wall_ms": 22.46200000081444,
+        "decode_tps": 0,
+        "prefill_tps": 257.2,
+        "n_pred": 1
+      }
+    ],
+    "proxy-8900": [
+      {
+        "wall_ms": 47.99110000021756,
+        "decode_tps": 0,
+        "prefill_tps": 248.45,
+        "n_pred": 1
+      },
+      {
+        "wall_ms": 57.5730000018666,
+        "decode_tps": 0,
+        "prefill_tps": 256.34,
+        "n_pred": 1
+      },
+      {
+        "wall_ms": 51.48429999826476,
+        "decode_tps": 0,
+        "prefill_tps": 259.2,
+        "n_pred": 1
+      },
+      {
+        "wall_ms": 38.69019999910961,
+        "decode_tps": 0,
+        "prefill_tps": 265.18,
+        "n_pred": 1
+      },
+      {
+        "wall_ms": 40.09059999953024,
+        "decode_tps": 0,
+        "prefill_tps": 256.41,
+        "n_pred": 1
+      }
+    ]
+  },
+  "stream": {
+    "direct-8100": [
+      {
+        "ttft_ms": 42.4,
+        "total_ms": 42.6,
+        "chunks": 2,
+        "gap_p50_ms": 0.05,
+        "gap_p95_ms": 0.05
+      },
+      {
+        "ttft_ms": 26.2,
+        "total_ms": 26.4,
+        "chunks": 2,
+        "gap_p50_ms": 0.04,
+        "gap_p95_ms": 0.04
+      },
+      {
+        "ttft_ms": 42.4,
+        "total_ms": 42.6,
+        "chunks": 2,
+        "gap_p50_ms": 0.04,
+        "gap_p95_ms": 0.04
+      }
+    ],
+    "proxy-8900": [
+      {
+        "ttft_ms": 49.4,
+        "total_ms": 49.8,
+        "chunks": 2,
+        "gap_p50_ms": 0.03,
+        "gap_p95_ms": 0.03
+      },
+      {
+        "ttft_ms": 48.4,
+        "total_ms": 48.8,
+        "chunks": 2,
+        "gap_p50_ms": 0.14,
+        "gap_p95_ms": 0.14
+      },
+      {
+        "ttft_ms": 52.7,
+        "total_ms": 53.4,
+        "chunks": 2,
+        "gap_p50_ms": 0.21,
+        "gap_p95_ms": 0.21
+      }
+    ]
+  }
+}

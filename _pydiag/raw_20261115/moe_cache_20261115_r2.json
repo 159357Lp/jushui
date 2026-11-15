@@ -1,0 +1,159 @@
+{
+  "ts": "2026-11-15 21:08:46",
+  "engine": "b12405",
+  "max_tokens": 644,
+  "results": [
+    {
+      "n_cpu_moe": 25,
+      "moe_cache_mib": 4096,
+      "label": "25 层 + 4GB 专家缓存（沿趋势上探）",
+      "ok": true,
+      "load_s": 48.7,
+      "vram_mib": 14444,
+      "runs": [
+        {
+          "wall_ms": 5650,
+          "decode": 116.8323426810715,
+          "prefill": 45.99445766785102,
+          "n": 644,
+          "draft": 522,
+          "acc": 381
+        },
+        {
+          "wall_ms": 5727,
+          "decode": 115.15379120128327,
+          "prefill": 43.84138188035687,
+          "n": 644,
+          "draft": 522,
+          "acc": 381
+        },
+        {
+          "wall_ms": 5662,
+          "decode": 116.30910510363628,
+          "prefill": 46.08613498628937,
+          "n": 644,
+          "draft": 522,
+          "acc": 381
+        }
+      ],
+      "median_decode": 116.31,
+      "max_decode": 116.83,
+      "min_decode": 115.15,
+      "rel_spread_pct": 1.4
+    },
+    {
+      "n_cpu_moe": 29,
+      "moe_cache_mib": 5120,
+      "label": "29 层 + 5GB 专家缓存",
+      "ok": true,
+      "load_s": 48.7,
+      "vram_mib": 13982,
+      "runs": [
+        {
+          "wall_ms": 6290,
+          "decode": 104.41674721208909,
+          "prefill": 48.20961540779308,
+          "n": 644,
+          "draft": 553,
+          "acc": 365
+        },
+        {
+          "wall_ms": 6045,
+          "decode": 108.59444837482413,
+          "prefill": 49.96440036474012,
+          "n": 644,
+          "draft": 553,
+          "acc": 365
+        },
+        {
+          "wall_ms": 6005,
+          "decode": 109.08542474522277,
+          "prefill": 49.4144388990463,
+          "n": 644,
+          "draft": 553,
+          "acc": 365
+        }
+      ],
+      "median_decode": 108.59,
+      "max_decode": 109.09,
+      "min_decode": 104.42,
+      "rel_spread_pct": 4.3
+    },
+    {
+      "n_cpu_moe": 33,
+      "moe_cache_mib": 6144,
+      "label": "33 层（原配置）+ 6GB 专家缓存",
+      "ok": true,
+      "load_s": 46.7,
+      "vram_mib": 13835,
+      "runs": [
+        {
+          "wall_ms": 5814,
+          "decode": 113.13867264583143,
+          "prefill": 53.51886540005352,
+          "n": 644,
+          "draft": 548,
+          "acc": 368
+        },
+        {
+          "wall_ms": 5686,
+          "decode": 115.39347109842204,
+          "prefill": 53.51170568561873,
+          "n": 644,
+          "draft": 548,
+          "acc": 368
+        },
+        {
+          "wall_ms": 5738,
+          "decode": 114.54761885250718,
+          "prefill": 52.06299622543278,
+          "n": 644,
+          "draft": 548,
+          "acc": 368
+        }
+      ],
+      "median_decode": 114.55,
+      "max_decode": 115.39,
+      "min_decode": 113.14,
+      "rel_spread_pct": 2.0
+    },
+    {
+      "n_cpu_moe": 33,
+      "moe_cache_mib": 8192,
+      "label": "33 层（原配置）+ 8GB 专家缓存",
+      "ok": true,
+      "load_s": 46.8,
+      "vram_mib": 15720,
+      "runs": [
+        {
+          "wall_ms": 4841,
+          "decode": 136.13095501475317,
+          "prefill": 64.34799395128857,
+          "n": 644,
+          "draft": 548,
+          "acc": 368
+        },
+        {
+          "wall_ms": 4795,
+          "decode": 137.28969641895947,
+          "prefill": 59.807718186031906,
+          "n": 644,
+          "draft": 548,
+          "acc": 368
+        },
+        {
+          "wall_ms": 4835,
+          "decode": 135.47940007277538,
+          "prefill": 66.46726487205052,
+          "n": 644,
+          "draft": 548,
+          "acc": 368
+        }
+      ],
+      "median_decode": 136.13,
+      "max_decode": 137.29,
+      "min_decode": 135.48,
+      "rel_spread_pct": 1.3
+    }
+  ]
+}
