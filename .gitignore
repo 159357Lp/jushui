@@ -67,6 +67,10 @@ engines/
 *.dll
 *.exe
 
+# CUDA JIT (PTX -> sm_120) cache written by the engines on every launch.
+# Multi-hundred-MB of driver-specific blobs, machine-local by definition.
+_cuda_cache/
+
 # Local config (contains personal paths)
 config.yaml
 config.yaml.bak*

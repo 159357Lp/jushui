@@ -54,6 +54,31 @@ class ProcessLaunchMixin:
             env["PATH"] = f"{cuda_bin}{os.pathsep}{env.get('PATH', '')}"
         env["BONSAI_THINKING"] = "0"
 
+        # CUDA JIT 的 PTX 缓存。这台机器上的引擎 ARCHS 只到 900，而 RTX 5080
+        # Laptop 是 sm_120（Blackwell），所以每个 CUDA kernel 都要从 PTX 现场
+        # 编译到 sm_120。
+        #
+        # 实测（2026-11-16）：同一个 984MB 模型，用默认目录
+        # %APPDATA%\NVIDIA\ComputeCache 时恒定 18~20s；换成独立空目录后
+        # 冷 25.0s、热 3.0s —— 说明 JIT 结果本来能缓存，只是从默认目录里拿
+        # 不到（该目录已 1.9GB / 503 条目，推测超过 CUDA 默认 1GB 上限后被
+        # 循环淘汰，这一点未逐条验证）。耗时与权重体积无关：-ngl 0 纯 CPU
+        # 只要 0.86s，-ngl 8/16/24/999 全是 ~16s。
+        #
+        # 给引擎单独一个目录并放宽上限，命中率就不会被 torch / ComfyUI 的
+        # 条目冲掉。首次（冷）仍要付一次编译成本，之后稳定命中。
+        if not env.get("CUDA_CACHE_PATH"):
+            # 目录必须落在普通可写位置：实测放在盘根（D:\_cuda_cache\llama）时
+            # CUDA 一个字节都不写、静默退回默认缓存，JIT 照样每次重跑（18.99s），
+            # 换成项目内同名目录才生效（冷 18.72s → 热 2.64s）。
+            cuda_jit_dir = Path(__file__).resolve().parents[2] / "_cuda_cache" / "llama"
+            try:
+                cuda_jit_dir.mkdir(parents=True, exist_ok=True)
+                env["CUDA_CACHE_PATH"] = str(cuda_jit_dir)
+                env.setdefault("CUDA_CACHE_MAXSIZE", str(4 * 1024 ** 3))
+            except OSError as exc:
+                logger.warning(f"Could not prepare CUDA JIT cache {cuda_jit_dir}: {exc}")
+
         # vLLM (Windows community wheel) specifics. Only applied to vLLM
         # launches — the built-in binary/ternary llama engines get an
         # untouched environment, so their behavior is never changed.
