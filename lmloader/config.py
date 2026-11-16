@@ -16,7 +16,9 @@ class EngineDefaultsConfig(BaseModel):
     parallel: int = 1
     threads: int = 8
     batch_size: int = 2048
-    ubatch_size: int = 512
+    # -1 = 按模型结构自适应（dense 512 / MoE 1024）。实测依据与"为什么不能
+    # 按显存浮动"见 engine/planner/ubatch.py 的模块注释。
+    ubatch_size: int = -1
     # llama.cpp 的 prompt cache 上限（MiB），引擎默认 8192。整卡常驻的模型上，
     # 这个缓存会按对话分支累积 context checkpoint：2026-10-21 实测 6 条分支
     # 存到 4754 MiB（其中 9379 token 那条独占 2108 MiB），显存余 136MB、内存余

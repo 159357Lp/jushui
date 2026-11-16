@@ -452,6 +452,78 @@ def test_a_db_failure_mid_stream_does_not_stop_the_drain(monkeypatch, anydb):
     )
 
 
+# 引擎在处理 prompt **之前**打这行，带本轮 prompt 的总长。命中量要靠它减去
+# prompt eval 的实算数 —— `cached n_tokens` 那行不能用：它在一次 prefill 里按
+# ubatch 反复打印（0 → 1310 → 2154 → 2666），是进度游标，末值恒等于总长。
+TOTAL_LINES = [
+    b"1.00 I slot   operator(): id  0 | task 0 | new prompt, n_ctx_slot = 131072,"
+    b" n_keep = 0, task.n_tokens = 4348",
+]
+
+
+def _capture(monkeypatch):
+    """把 add_run_stat 换成收集器，返回收集列表。"""
+    written = []
+
+    async def capture(rec):
+        written.append(rec)
+
+    monkeypatch.setattr(db, "add_run_stat", capture)
+    return written
+
+
+def test_cached_tokens_is_total_minus_what_the_engine_actually_processed(monkeypatch, anydb):
+    """cached_tokens 只有一个可靠来源：总长 − 本轮实算。
+
+    这个字段在 2026-11-15 之前的全库 7170 条记录里一律是 None（源头没接），
+    而引擎其实一直在报。缓存的复用量是"长对话塌陷"的头号判别量，缺了它就只能
+    猜"这次是不是又从零 prefilled"。
+    """
+    written = _capture(monkeypatch)
+    inst = _instance([*TOTAL_LINES, *TIMING_PAIR])
+    inst.run_env = run_stats.startup_context({}, [])
+    asyncio.run(inst._read_stderr())
+
+    assert written, "没有落库"
+    # TIMING_PAIR 的 prompt eval 是 2 token，总长 4348 -> 复用 4346
+    assert written[0]["prompt_tokens"] == 2
+    assert written[0]["cached_tokens"] == 4346, written[0]
+
+
+def test_a_full_prefill_reports_zero_reuse_not_none(monkeypatch, anydb):
+    """"从零 prefill"要写 0，不能和"没测到"共用一个 None。
+
+    两者混在一起时，面板上看不出"缓存一直没命中"和"这个引擎不报命中"的区别 ——
+    而前者是真问题，后者只是没数据。
+    """
+    written = _capture(monkeypatch)
+    inst = _instance([
+        b"1.00 I slot   operator(): id  0 | task 0 | new prompt, n_ctx_slot = 131072,"
+        b" n_keep = 0, task.n_tokens = 2",
+        *TIMING_PAIR,
+    ])
+    inst.run_env = run_stats.startup_context({}, [])
+    asyncio.run(inst._read_stderr())
+
+    assert written[0]["cached_tokens"] == 0
+
+
+def test_a_hit_count_does_not_leak_into_the_next_turn(monkeypatch, anydb):
+    """取走即清：下一轮引擎没报总长，就不能沿用上一轮的值冒充。"""
+    written = _capture(monkeypatch)
+    inst = _instance([
+        *TOTAL_LINES, *TIMING_PAIR,   # 第一轮：总长 4348、实算 2 -> 复用 4346
+        TIMING_PAIR[0],               # 第二轮：只有 prompt eval，没有总长行
+        TIMING_PAIR[1],
+    ])
+    inst.run_env = run_stats.startup_context({}, [])
+    asyncio.run(inst._read_stderr())
+
+    assert len(written) == 2, [r["cached_tokens"] for r in written]
+    assert written[0]["cached_tokens"] == 4346
+    assert written[1]["cached_tokens"] is None, "上一轮的命中数串到了下一轮"
+
+
 # ------------------------------------------------------------------ 页面渲染规则
 
 

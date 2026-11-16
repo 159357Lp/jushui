@@ -138,8 +138,14 @@ class ModelConfigDialog(QDialog):
         form.addRow(tr("models.cfg_batch"), self.batch_spin)
 
         self.ubatch_spin = QSpinBox()
-        self.ubatch_spin.setRange(8, self.batch_spin.value())
-        self.ubatch_spin.setValue(min(int(cfg.get("ubatch_size") or 512), self.batch_spin.value()))
+        # -1 = 按模型自适应（dense 512 / MoE 1024）。Qt 的 specialValueText 让
+        # 最小值显示成"自动"，不用为这一个开关另开一行控件。
+        self.ubatch_spin.setRange(-1, self.batch_spin.value())
+        self.ubatch_spin.setSpecialValueText(tr("models.cfg_ubatch_auto"))
+        raw_ub = cfg.get("ubatch_size")
+        raw_ub = -1 if raw_ub is None else int(raw_ub)
+        self.ubatch_spin.setValue(
+            min(raw_ub, self.batch_spin.value()) if raw_ub > 0 else -1)
         self.ubatch_spin.setToolTip(tr("models.cfg_ubatch_tip"))
         form.addRow(tr("models.cfg_ubatch"), self.ubatch_spin)
 
@@ -255,13 +261,19 @@ class ModelConfigDialog(QDialog):
 
     def _sync_batch_limits(self, *_args):
         """Enforce engine batch constraints: ubatch <= batch, and with MTP on,
-        both must be >= spec_draft_max + 2 (rollback window 1 + draft-max)."""
+        both must be >= spec_draft_max + 2 (rollback window 1 + draft-max).
+
+        -ub 的 -1（自动）要一直可选，所以最小值固定 -1；draft 下限只约束
+        手填的正数值 —— 否则勾上 MTP 就把"自动"这条路挤掉了。
+        """
         mtp_on = bool(self.mtp_chk and self.mtp_chk.isChecked())
         draft = self.spec_draft_spin.value() if self.spec_draft_spin else 1
         floor = max(3, draft + 2) if mtp_on else 8
-        self.ubatch_spin.setMinimum(floor)
+        self.ubatch_spin.setMinimum(-1)
         self.batch_spin.setMinimum(floor)
         self.ubatch_spin.setMaximum(max(floor, self.batch_spin.value()))
+        if 0 < self.ubatch_spin.value() < floor:
+            self.ubatch_spin.setValue(floor)
         if self.batch_spin.value() < self.ubatch_spin.value():
             self.batch_spin.setValue(self.ubatch_spin.value())
 

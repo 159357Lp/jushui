@@ -39,6 +39,11 @@ class OffloadPlan:
     predicted_vram_mb: float = 0.0   # 本档预计常驻（权重＋满额 KV，不含引擎缓冲）
     rs_full_mb: float = 0.0    # 本模型循环状态总量（含草稿深度倍数）；0=不适用或未知
     rs_charged_mb: float = 0.0  # 实际从预算里扣除的超出代价系数行的那部分
+    # 解完之后还剩多少余量（预算 − 这一档预计占用）。调用方拿它判断"还能不能再
+    # 多要一点显存干别的事"——目前唯一的用户是 -ub：MoE 自动档（1024）比 dense
+    # 档（512）多占 191~452 MiB compute buffer，余量不够就得退回 512，否则加载
+    # 时会紧贴着墙跑（实测 local_model 加载后只剩 270 MiB，再加 191 就是 79）。
+    spare_mb: float = 0.0
     # 非空 = 这一档在内存侧根本不成立，调用方不该 spawn。只有稠密模型会被判：
     # 稠密每个 token 过一遍全部权重，留在 CPU 侧的部分一旦超出空闲内存，
     # 就等于每 token 从盘上重读差额 —— 那不是"分层到盘"，那是跑不动。
@@ -269,6 +274,7 @@ def plan_offload(
             reason=reason, cpu_moe_layers=moe["cpu_moe_layers"],
             predicted_vram_mb=round(predicted_mb, 1),
             rs_full_mb=round(rs_full or 0.0, 1), rs_charged_mb=round(rs_charged, 1),
+            spare_mb=round(max(budget_mb - predicted_mb, 0.0), 1),
         )
 
     # 全量门先判，不与线性解绑定：全量门看的是引擎搬不走的那部分——实测过张量表
@@ -343,4 +349,9 @@ def plan_offload(
         predicted_vram_mb=round(predicted_mb, 1),
         rs_full_mb=round(rs_full or 0.0, 1), rs_charged_mb=round(rs_charged, 1),
         infeasible=infeasible,
+        # 全量档的余量按全量门的预算算（那才是这一档真正在用的口径）；
+        # 切分档按带运行期余量的 budget 算。
+        spare_mb=round(max(
+            (full_budget_mb - need_full_mb) if ngl_out == 999
+            else (budget_mb - predicted_mb), 0.0), 1),
     )

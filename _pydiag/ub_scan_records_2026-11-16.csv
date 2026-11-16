@@ -1,0 +1,11 @@
+﻿模型,架构,量化,ctx,prompt_tok,-ub,compute_MiB,显存增量_MiB,加载_s,选轮1_t/s,选轮2_t/s,选轮3_t/s,稳态prefill_t/s,相对512,来源文件
+Qwen3.8-9B-distill-heretic_nvfp4_q4_k_m.gguf,qwen35 (dense),NVFP4,131072,4348,512,704.02,6499,18.48,85,4114,4090,4114,1.0,ub_scan_20261116/9b_dense_nvfp4.json
+Qwen3.8-9B-distill-heretic_nvfp4_q4_k_m.gguf,qwen35 (dense),NVFP4,131072,4349,1024,896.04,6687,19.97,85,3645,3671,3671,0.892,ub_scan_20261116/9b_dense_nvfp4.json
+Qwen3.8-9B-distill-heretic_nvfp4_q4_k_m.gguf,qwen35 (dense),NVFP4,131072,4349,2048,1280.08,7067,17.78,88,3633,3549,3633,0.883,ub_scan_20261116/9b_dense_nvfp4.json
+Qwen3.8-27B-NVFP4-MTP-LOW.gguf,qwen35 (dense),NVFP4,16000,4348,512,225.77,13768,34.61,88,890,831,890,1.0,ub_scan_20261116/27b_low_dense_nvfp4.json
+Qwen3.8-27B-NVFP4-MTP-LOW.gguf,qwen35 (dense),NVFP4,16000,4349,1024,451.54,14692,28.75,86,824,844,844,0.948,ub_scan_20261116/27b_low_dense_nvfp4.json
+local_model.gguf,qwen35moe (33 层专家在 CPU),Q4_K,131072,4348,512,573.5,13583,35.26,76,573,628,628,1.0,ub_scan_20261116/local_model_moe_512_1024.json
+local_model.gguf,qwen35moe (33 层专家在 CPU),Q4_K,131072,4349,1024,733.51,13774,31.58,80,931,992,992,1.58,ub_scan_20261116/local_model_moe_512_1024.json
+local_model.gguf,qwen35moe (33 层专家在 CPU),Q4_K,131072,4349,2048,1053.52,14077,31.26,80,1277,1299,1299,2.069,ub_scan_20261116/local_model_moe_2048.json
+flint-nvfp4.gguf,MoE (28 层专家在 CPU),NVFP4,8192,2908,512,199.27,10584,38.53,47,336,463,463,1.0,ub_scan_20261116/flint_moe_512_819.json
+flint-nvfp4.gguf,MoE (28 层专家在 CPU),NVFP4,8192,2908,819,232.81,10539,34.54,50,537,607,607,1.312,ub_scan_20261116/flint_moe_512_819.json

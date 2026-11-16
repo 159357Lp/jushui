@@ -93,6 +93,11 @@ class ModelInstance:
         self._stdout_raw: deque[str] = deque(maxlen=80)
         # slot -> latest timing metrics parsed from print_timing output
         self.latest_timing: dict[int, dict] = {}
+        # slot -> 本轮的 prompt-cache 命中数（token）。引擎在 prompt 处理**之前**
+        # 打 `cached n_tokens = N`，而 `prompt eval time` 那条要等处理完才打，
+        # 且它会把 latest_timing[slot] 整体替换掉 —— 所以命中数先存在这里，
+        # 由 prompt 分支取走并清空，避免上一轮的值串到下一轮。
+        self._pending_cached: dict[int, int] = {}
         # (device, kind) -> the distinct allocations the engine printed for it,
         # as (printing function, MiB). One key can legitimately hold several
         # buffers: with MTP on, llama.cpp prints CUDA0 KV twice — the main
@@ -333,6 +338,25 @@ class ModelInstance:
         r"draft acceptance\s*=\s*([\d.]+)\s*\(\s*(\d+)\s*accepted\s*/\s*(\d+)\s*generated\s*\)"
         r"\s*,\s*mean len\s*=\s*([\d.]+)"
     )
+    # llama.cpp 在处理 prompt **之前**打这行：
+    #   slot operator(): id  0 | task 0 | new prompt, ..., task.n_tokens = 2670
+    # 命中量不能直接读 `cached n_tokens` —— 那行在一次 prefill 里会按 ubatch 反复
+    # 打印（实测 0 → 1310 → 2154 → 2666），它是"处理到第几个 token"的游标，最后
+    # 一个值恒等于总长。真正的复用量是
+    #       命中 = task.n_tokens − (prompt eval time 的 token 数)
+    # 实测对照：同一个 5205 token 的 prompt 连发，第 2 次 prompt_n=1 → 命中 5204，
+    # 与引擎 /completion 自报的 cache_n 一致。
+    _RE_TASK_TOKENS = re.compile(r"task\.n_tokens\s*=\s*(\d+)")
+    _RE_SLOT_ID = re.compile(r"\bid\s+(\d+)\s*\|")
+
+    def _note_task_tokens(self, line: str) -> None:
+        """记下本轮 prompt 的**总长**，prompt eval 行到了再减出命中量。"""
+        m = self._RE_TASK_TOKENS.search(line)
+        if not m:
+            return
+        idm = self._RE_SLOT_ID.search(line)
+        slot = int(idm.group(1)) if idm else 0
+        self._pending_cached[slot] = int(m.group(1))
 
     def _parse_timing(self, line: str):
         """Parse one engine line; on a print_timing hit, record metrics + event.
@@ -382,6 +406,13 @@ class ModelInstance:
                 "prompt_tokens": int(tokens),
                 "prompt_tps": float(tps),
             }
+            # 总长先到、这条后到。命中 = 总长 − 本次实算，取走即清 ——
+            # 不留到下一轮冒充当轮的命中。
+            total = self._pending_cached.pop(slot, None)
+            if total is not None:
+                hit = total - int(tokens)
+                if hit >= 0:
+                    snap["cached_tokens"] = hit
             self.latest_timing[slot] = snap
             event_log.info(
                 "timing",
@@ -527,6 +558,10 @@ class ModelInstance:
                     continue
                 if self.parse_memory_line(cleaned):
                     continue
+                # 本轮 prompt 的总长：命中量要拿它减去 prompt eval 的实算数。
+                # 先按子串筛，避免每行都跑正则 —— 这条在热点路径上。
+                if "task.n_tokens" in cleaned:
+                    self._note_task_tokens(cleaned)
                 # Recorded, then left to follow its existing log path: at -lv 3
                 # this line is already echoed to Developer Logs, and the parse
                 # must not change what he sees there.

@@ -168,7 +168,14 @@ def clamp_run_config(model, cfg: dict) -> dict:
 
     batch = min(max(int(out.get("batch_size") or 2048), 1), ctx)
     out["batch_size"] = batch
-    out["ubatch_size"] = min(max(int(out.get("ubatch_size") or 512), 1), batch)
+    # -1 是"按模型自适应"的哨兵，和 n_gpu_layers 一样原样透传：保存路径要能把
+    # 这个语义存下来，否则第一次保存就被解成具体数字，"自动"从此失效。
+    # 真正解出数值在 build_launch_config 里做（见 planner/ubatch.py 的实测依据）。
+    try:
+        ubatch = int(out.get("ubatch_size", -1))
+    except (TypeError, ValueError):
+        ubatch = -1
+    out["ubatch_size"] = ubatch if ubatch <= 0 else min(max(ubatch, 1), batch)
 
     if out.get("cache_type_k") not in CACHE_TYPES:
         out["cache_type_k"] = "q4_0"
@@ -526,7 +533,7 @@ class EngineRouter:
             "cache_type_v": _pick("cache_type_v", defaults.cache_type_v),
             "parallel": _pick("parallel", defaults.parallel),
             "batch_size": _pick("batch_size", getattr(defaults, "batch_size", 2048)),
-            "ubatch_size": _pick("ubatch_size", getattr(defaults, "ubatch_size", 512)),
+            "ubatch_size": _pick("ubatch_size", getattr(defaults, "ubatch_size", -1)),
             "cache_ram_mb": _pick("cache_ram_mb", getattr(defaults, "cache_ram_mb", 1024)),
             "mtp_enabled": _pick("mtp_enabled", getattr(defaults, "mtp_enabled", True)),
             "spec_draft_max": _pick("spec_draft_max", getattr(defaults, "spec_draft_max", 2)),
@@ -539,10 +546,28 @@ class EngineRouter:
         }
         cfg = clamp_run_config(model, cfg_in)
 
+        # -ub 自动档（-1）：按这只模型是不是 MoE 定档，理由见 planner/ubatch.py
+        # 的实测表。必须在自动分层之前解出具体值 —— 后面按 spare 决定这一档在
+        # 本机上成不成立时，手上得有数字。
+        ubatch_auto = int(cfg.get("ubatch_size") or 0) <= 0
+        if ubatch_auto:
+            from lmloader.engine.planner.ubatch import auto_ubatch
+            ub_value, ub_reason = auto_ubatch(model.metadata, cfg["batch_size"])
+            cfg["ubatch_size"] = ub_value
+            event_log.info(
+                "lifecycle",
+                f"物理批处理（-ub）自动档：{ub_value} —— {ub_reason}",
+                model=model.name, ubatch=ub_value,
+            )
+
         ctx = cfg["ctx_size"]
         gpu = cfg["n_gpu_layers"]
         prewarm_flag = False
         cpu_moe_layers = 0
+        # 自动 ub 档的显存余量：自动分层走 plan 时直接拿；手填 -ngl 的模型不走
+        # 那条路，就要单独算一次（见下面的统一判断）—— 否则 MoE 的 1024 档会在
+        # 手填层数的紧卡上无保护地挤进去。
+        spare_mb: float | None = None
         # Auto-tier (-1 sentinel): one-shot VRAM budget math at load time.
         # Free VRAM already includes every loaded model and the desktop, so a
         # single load can't overflow the card — but it never rebalances the
@@ -573,6 +598,7 @@ class EngineRouter:
                 gpu = plan.n_gpu_layers
                 prewarm_flag = plan.prewarm_suggested
                 cpu_moe_layers = plan.cpu_moe_layers
+                spare_mb = plan.spare_mb
                 event_log.info(
                     "lifecycle", plan.reason, model=model.name,
                     ngl=plan.n_gpu_layers,
@@ -588,6 +614,35 @@ class EngineRouter:
                 f"（-ngl {gpu} 保持手动语义，未经自动分层解算）",
                 model=model.name,
             )
+        # 自动 ub 档多占的 compute buffer 要真有余量才配给：MoE 的 1024 档实测
+        # 比 512 多吃 191 MiB（local_model）/ 34 MiB（flint）。规划器可能已经把
+        # 显存算到只剩运行期余量，再塞这一笔就是贴着墙跑，一次波动就 OOM。
+        if ubatch_auto and cfg["ubatch_size"] > 0:
+            from lmloader.engine.planner.ubatch import (
+                UBATCH_DENSE, UBATCH_EXTRA_MB)
+            if cfg["ubatch_size"] > UBATCH_DENSE:
+                if spare_mb is None:
+                    # 手填 -ngl 的模型不走上面那条自动分层，这里只为取 spare
+                    # 算一次（层数用它解出来的也照旧不用，手填语义不变）。
+                    try:
+                        from lmloader.engine import offload_planner
+                        probe = offload_planner.plan_for_model(model, cfg)
+                        if probe is not None and not probe.infeasible:
+                            spare_mb = probe.spare_mb
+                    except Exception as e:  # noqa: BLE001
+                        logger.debug(f"spare probe failed for {model.name}: {e}")
+                if spare_mb is not None and spare_mb < UBATCH_EXTRA_MB:
+                    fallback = min(UBATCH_DENSE, cfg["batch_size"])
+                    event_log.warning(
+                        "lifecycle",
+                        f"物理批处理（-ub）从 {cfg['ubatch_size']} 退回 {fallback}："
+                        f"解完后只剩 {spare_mb:.0f}MB 余量，不够 {UBATCH_EXTRA_MB}MB 的 "
+                        f"compute buffer 增量。想强行要这档就在模型设置里手填 "
+                        f"-ub {cfg['ubatch_size']}（会挤掉一点安全余量）",
+                        model=model.name,
+                    )
+                    cfg["ubatch_size"] = fallback
+
         threads = cfg["threads"]
         flash = cfg["flash_attn"]
         cache_k = cfg["cache_type_k"]

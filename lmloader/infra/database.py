@@ -126,7 +126,10 @@ class Database:
                     cache_type_v TEXT NOT NULL DEFAULT 'q4_0',
                     parallel INTEGER NOT NULL DEFAULT 1,
                     batch_size INTEGER NOT NULL DEFAULT 2048,
-                    ubatch_size INTEGER NOT NULL DEFAULT 512,
+                    -- -1 = 按模型结构自适应（dense 512 / MoE 1024），见
+                    -- engine/planner/ubatch.py。512 是"当时没人调过"的旧默认，
+                    -- 它对 dense 恰好是最优，但对 MoE 明显偏小。
+                    ubatch_size INTEGER NOT NULL DEFAULT -1,
                     mtp_enabled INTEGER NOT NULL DEFAULT 1,
                     spec_draft_max INTEGER NOT NULL DEFAULT 1,
                     cpu_moe_layers INTEGER NOT NULL DEFAULT -1,
@@ -174,7 +177,7 @@ class Database:
             existing_cols = {row[1] for row in await cursor.fetchall()}
             migrations = {
                 "batch_size": "INTEGER NOT NULL DEFAULT 2048",
-                "ubatch_size": "INTEGER NOT NULL DEFAULT 512",
+                "ubatch_size": "INTEGER NOT NULL DEFAULT -1",
                 "mtp_enabled": "INTEGER NOT NULL DEFAULT 1",
                 "spec_draft_max": "INTEGER NOT NULL DEFAULT 1",
                 # -1 = 自动分层解出来的档；N >= 0 = 手填的 --n-cpu-moe。
@@ -372,7 +375,7 @@ class Database:
                     cfg.get("cache_type_v", "q4_0"),
                     cfg.get("parallel", 1),
                     cfg.get("batch_size", 2048),
-                    cfg.get("ubatch_size", 512),
+                    cfg.get("ubatch_size", -1),
                     1 if cfg.get("mtp_enabled", True) else 0,
                     cfg.get("spec_draft_max", 1),
                     cfg.get("cpu_moe_layers", -1),
