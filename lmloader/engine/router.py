@@ -861,12 +861,25 @@ class EngineRouter:
         model_dir = Path(model.path).parent
         # Search in model directory first
         if model_dir.exists():
+            # llama.cpp convention: projector as the filename prefix
+            # (mmproj-Qwen2-VL.gguf). Kept first so existing layouts win.
             for candidate in model_dir.glob("mmproj*.gguf"):
                 return str(candidate)
+            # WorkBuddy convention: projector as a filename suffix on the
+            # paired text model (local_model.gguf -> local_model.mmproj.gguf).
+            # Match on this model's own stem so a directory holding several
+            # models does not cross-wire one model to another's projector.
+            exact = model_dir / f"{Path(model.path).stem}.mmproj.gguf"
+            if exact.is_file():
+                return str(exact)
         return None
 
     def find_mmproj(self, model: ModelRecord) -> Optional[str]:
-        """Public: locate a vision encoder (mmproj*.gguf) next to a model."""
+        """Public: locate a vision encoder next to a model.
+
+        Accepts both the llama.cpp ``mmproj*.gguf`` prefix convention and the
+        WorkBuddy ``<model>.mmproj.gguf`` suffix convention.
+        """
         return self._find_mmproj(model)
 
     def is_vision_encoder(self, model: ModelRecord) -> bool:

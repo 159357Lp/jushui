@@ -335,3 +335,57 @@ def test_cache_ram_ceiling_reaches_the_engine(router, monkeypatch, cache_ram, ex
     if cache_ram is None:
         # 默认值本身就是判据的一部分：改小改大都要在这里被看见
         assert EngineDefaultsConfig().cache_ram_mb == 1024
+
+
+# -- mmproj discovery: both filename conventions --------------------------
+
+def _record_in_dir(tmp_path, model_name, extra_files=()):
+    """Build a ModelRecord whose path lives in tmp_path next to given files."""
+    m = _make_record(model_name)
+    m.path = str(tmp_path / model_name)
+    (tmp_path / model_name).write_bytes(b"")
+    for f in extra_files:
+        (tmp_path / f).write_bytes(b"")
+    return m
+
+
+def test_find_mmproj_standard_prefix(router, tmp_path):
+    """llama.cpp convention mmproj*.gguf stays the first choice."""
+    m = _record_in_dir(tmp_path, "model.gguf",
+                       extra_files=("mmproj-Qwen2-VL.gguf",))
+    assert router.find_mmproj(m) == str(tmp_path / "mmproj-Qwen2-VL.gguf")
+
+
+def test_find_mmproj_workbuddy_suffix(router, tmp_path):
+    """Regression: <model>.mmproj.gguf (mmproj in the middle) must be found.
+
+    This is the exact name WorkBuddy uses (local_model.gguf ->
+    local_model.mmproj.gguf); glob("mmproj*.gguf") never matched it, so the
+    card showed no vision eye and loads omitted --mmproj.
+    """
+    m = _record_in_dir(tmp_path, "local_model.gguf",
+                       extra_files=("local_model.mmproj.gguf",))
+    assert router.find_mmproj(m) == str(tmp_path / "local_model.mmproj.gguf")
+
+
+def test_find_mmproj_suffix_does_not_cross_wire(router, tmp_path):
+    """A second model's projector must not be borrowed for this model."""
+    m = _record_in_dir(tmp_path, "alpha.gguf",
+                       extra_files=("beta.mmproj.gguf",))
+    assert router.find_mmproj(m) is None
+
+
+def test_find_mmproj_prefers_prefix_over_suffix(router, tmp_path):
+    """When both conventions exist, the prefix form still wins."""
+    m = _record_in_dir(tmp_path, "local_model.gguf",
+                       extra_files=("local_model.mmproj.gguf",
+                                    "mmproj-standard.gguf"))
+    assert router.find_mmproj(m) == str(tmp_path / "mmproj-standard.gguf")
+
+
+def test_find_mmproj_ollama_metadata_wins(router, tmp_path):
+    """Ollama's projector blob in metadata outranks any on-disk file."""
+    m = _record_in_dir(tmp_path, "local_model.gguf",
+                       extra_files=("local_model.mmproj.gguf",))
+    m.metadata = {"ollama_projector": "sha256:abc123"}
+    assert router.find_mmproj(m) == "sha256:abc123"
