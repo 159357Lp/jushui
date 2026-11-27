@@ -93,6 +93,8 @@ class ModelInstance:
         self._stdout_raw: deque[str] = deque(maxlen=80)
         # slot -> latest timing metrics parsed from print_timing output
         self.latest_timing: dict[int, dict] = {}
+        # NInfer 的实时速率：累计计数器在 /stats 里，靠后台轮询算增量比。
+        self._ninfer_live_task: Optional[asyncio.Task] = None
         # slot -> 本轮的 prompt-cache 命中数（token）。引擎在 prompt 处理**之前**
         # 打 `cached n_tokens = N`，而 `prompt eval time` 那条要等处理完才打，
         # 且它会把 latest_timing[slot] 整体替换掉 —— 所以命中数先存在这里，
@@ -175,7 +177,9 @@ class ModelInstance:
             "pid": self.process.pid,
             "started_at": self.started_at,
             "mmproj": self.launch_config.mmproj_path,
-            "ctx_size": self._arg_value("-c"),
+            # llama 用 `-c`，NInfer 用 `--max-context`；只认 `-c` 会让聊天页的
+            # 「上下文 x/-」永远没有分母。
+            "ctx_size": self._arg_value("-c") or self._arg_value("--max-context"),
             "gpu_layers": self._arg_value("--n-gpu-layers"),
             "threads": self._arg_value("--threads"),
             "parallel": self._arg_value("--parallel"),
@@ -377,6 +381,70 @@ class ModelInstance:
         v = float(value)
         return v * 1000.0 if kflag else v
 
+    @staticmethod
+    def _ninfer_live_rate(samples, window_s: float = 2.0) -> Optional[float]:
+        """从 /stats 的累计计数器算最近的 decode 速率。
+
+        `counters.committed_decode_tokens` 与
+        `host_work.work_class_seconds.decode_device_wait` 都是累计量，两者的
+        增量比就是引擎自己的 decode 速率 —— 跟 `req#N done | decode X tok/s`
+        同口径（分母是设备时间而不是墙钟，排队空转不会被算进去）。实测同一次
+        请求引擎报 109.6 t/s，这里 2 s 窗口读到 102~124，收尾时对齐。
+        """
+        if len(samples) < 2:
+            return None
+        t_now, dw_now, tok_now, _running = samples[-1]
+        base = samples[0]
+        for sample in samples:
+            if t_now - sample[0] <= window_s:
+                base = sample
+                break
+        d_tokens = tok_now - base[2]
+        d_device = dw_now - base[1]
+        if d_tokens <= 0 or d_device < 0.05:
+            return None
+        return d_tokens / d_device
+
+    async def _poll_ninfer_live(self):
+        """NInfer 生成过程中的实时速度：轮询 /stats 的累计计数器。
+
+        NInfer 的准确速度只在请求结束那条 `req#N done` 里。它另外每 5 s 打一条
+        `throughput | 5.0s | ... | decode X tok/s`，但那是引擎自己的节拍：实测
+        一次 7.4 s 的对话只碰上一条，且窗口大半落在请求之外（读出来 26 t/s，
+        实际 106 t/s）。所以这里不用那行，改用计数器的增量比。
+        """
+        from lmloader.infra.http_pool import get_client
+
+        url = f"http://127.0.0.1:{self.launch_config.port}/stats"
+        samples: deque = deque(maxlen=24)
+        while self.process.returncode is None:
+            await asyncio.sleep(0.5)
+            try:
+                resp = await get_client().get(url, timeout=2.0)
+                data = resp.json()
+            except Exception:
+                continue
+            counters = data.get("counters") or {}
+            work = ((data.get("host_work") or {}).get("work_class_seconds") or {})
+            tokens = int(counters.get("committed_decode_tokens") or 0)
+            device_s = float(work.get("decode_device_wait") or 0.0)
+            running = int((data.get("requests") or {}).get("running") or 0)
+            samples.append((time.monotonic(), device_s, tokens, running))
+            # 空闲时那条不算：收尾后计数器停住，增量会是 0/0，而"上一窗"的
+            # 残留样本会把刚写好的收尾快照顶成一个旧值。
+            if running < 1:
+                continue
+            rate = self._ninfer_live_rate(samples)
+            if rate is None:
+                continue
+            # 只放速率，不放 token 数：这里没有干净的"本次请求累计"，冒充就是假数。
+            self.latest_timing[0] = {
+                "ts": time.time(),
+                "tg": rate,
+                "tg_3s": rate,
+                "live": True,
+            }
+
     def _note_task_tokens(self, line: str) -> None:
         """记下本轮 prompt 的**总长**，prompt eval 行到了再减出命中量。"""
         m = self._RE_TASK_TOKENS.search(line)
@@ -533,6 +601,8 @@ class ModelInstance:
             self._stderr_task = asyncio.create_task(self._read_stderr())
         if getattr(self.process, "stdout", None):
             self._stdout_task = asyncio.create_task(self._read_stdout())
+        if self.launch_config.kind == "ninfer":
+            self._ninfer_live_task = asyncio.create_task(self._poll_ninfer_live())
 
     async def _read_stdout(self):
         """Drain stdout; the engine protocol lives on stderr, so this is only

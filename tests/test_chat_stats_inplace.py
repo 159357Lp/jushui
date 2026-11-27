@@ -54,6 +54,11 @@ def _make_page(monkeypatch, api):
     monkeypatch.setattr(
         chat_mod, "run_in_thread", lambda fn, ok, err: ok(fn())
     )
+    # final 轮询在拿不到收尾统计时会先重试几次（引擎那条 req# done 偶尔比
+    # [DONE] 晚几毫秒）；这里让重试同步跑完，免得等真实事件循环。
+    monkeypatch.setattr(
+        chat_mod.QTimer, "singleShot", staticmethod(lambda _ms, fn: fn())
+    )
     page = chat_mod.ChatPage(api)
     page.resize(900, 700)
     conv = {

@@ -80,6 +80,7 @@ class ChatPage(
         self._stream_generation = 0
         self._stats_refreshing = False
         self._stats_final_pending = False
+        self._stats_final_retries = 0
         self._db_ready = False
         self._deleting_conversations: set[int] = set()
         # Loaded models whose engine is a Decision 3.0 package: they answer
@@ -708,6 +709,7 @@ class ChatPage(
         self._stream_started_at = time.time()
         self._stream_generation += 1
         self._stats_final_pending = False
+        self._stats_final_retries = 0
 
         conv["messages"].append({"role": "assistant", "content": "", "_model": model_name})
         self._stream_render_timer.start()
@@ -847,6 +849,14 @@ class ChatPage(
             if final and not any(
                 key in metrics for key in ("prompt_tokens", "gen_tokens", "tg_final")
             ):
+                # 引擎那条收尾行偶尔比 SSE 的 [DONE] 晚几毫秒才被 stderr 读者
+                # 线程解析到。当场清掉就是"这个模型没有速度"，所以先重试几次。
+                if self._stats_final_retries < 3:
+                    self._stats_final_retries += 1
+                    QTimer.singleShot(
+                        300, lambda: self._poll_generation_stats(final=True)
+                    )
+                    return
                 msg.pop("_stats", None)
             else:
                 msg["_stats"] = self._format_generation_stats(
@@ -872,6 +882,20 @@ class ChatPage(
     ) -> str:
         if not metrics:
             return tr("chat.stats_elapsed").format(elapsed=f"{elapsed:.1f}")
+        # 实时快照（NInfer 从 /stats 计数器算出来的）只有速率，没有 prompt 数
+        # 和累计 token —— 硬塞进完整模板会得到一串 "-"，所以单独一句话。
+        if (
+            not final
+            and metrics.get("live")
+            and metrics.get("prompt_tokens") is None
+            and metrics.get("n_gen") is None
+        ):
+            live_speed = metrics.get("tg_3s") or metrics.get("tg")
+            if live_speed is None:
+                return tr("chat.stats_elapsed").format(elapsed=f"{elapsed:.1f}")
+            return tr("chat.stats_live").format(
+                elapsed=f"{elapsed:.1f}", speed=f"{live_speed:.1f}"
+            )
         prompt_count = metrics.get("prompt_tokens")
         generated_count = metrics.get("gen_tokens" if final else "n_gen")
         speed = (

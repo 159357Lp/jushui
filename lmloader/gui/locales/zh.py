@@ -120,6 +120,7 @@ MESSAGES = {
     'chat.thinking_off_tip': '思考模式已关闭：模型直接给出答案，不输出推理过程',
     'chat.stats': '⏱ {elapsed}s · 提示词 {prompt} tokens（{prompt_speed} t/s） · 已生成 {generated} tokens · {speed} t/s · 上下文 {context_used}/{context_limit}',
     'chat.stats_elapsed': '⏱ 生成中 · {elapsed}s',
+    'chat.stats_live': '⏱ 生成中 · {elapsed}s · {speed} t/s（近 2 秒实测）',
     'models.title': '模型管理',
     'models.scan_files': '扫描文件',
     'models.refresh': '刷新',

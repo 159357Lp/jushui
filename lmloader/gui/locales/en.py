@@ -120,6 +120,7 @@ MESSAGES = {
     'chat.thinking_off_tip': 'Thinking is off: the model answers directly without chain-of-thought',
     'chat.stats': '⏱ {elapsed}s · Prompt {prompt} tokens ({prompt_speed} t/s) · Generated {generated} tokens · {speed} t/s · Context {context_used}/{context_limit}',
     'chat.stats_elapsed': '⏱ Generating · {elapsed}s',
+    'chat.stats_live': '⏱ Generating · {elapsed}s · {speed} t/s (last 2s)',
     'models.title': 'Model Management',
     'models.scan_files': 'Scan Files',
     'models.refresh': 'Refresh',
