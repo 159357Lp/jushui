@@ -3,7 +3,7 @@
 import psutil
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QLabel, QProgressBar, QGroupBox,
+    QLabel, QProgressBar, QGroupBox, QScrollArea,
 )
 from PySide6.QtCore import QTimer, Qt, QRectF
 from PySide6.QtGui import QColor, QPainter, QPainterPath
@@ -17,6 +17,27 @@ def _fmt_mib(mib: float) -> str:
     if mib >= 1024:
         return f"{mib / 1024:.1f} GB"
     return f"{mib:.0f} MB"
+
+
+def _fmt_count(n: float) -> str:
+    """Token counts read as 5.6k / 120.2k; raw digits overflow the card."""
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f}M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}k"
+    return f"{n:.0f}"
+
+
+def _fmt_bytes(n: float) -> str:
+    if n >= 1024 ** 3:
+        return f"{n / 1024 ** 3:.2f} GB"
+    if n >= 1024 ** 2:
+        return f"{n / 1024 ** 2:.0f} MB"
+    return f"{n / 1024:.0f} KB"
+
+
+def _pct(used: float, total: float) -> float:
+    return (used / total * 100.0) if total > 0 else 0.0
 
 
 class SegmentBar(QWidget):
@@ -72,7 +93,16 @@ class MonitorPage(QWidget):
         self._timer.timeout.connect(self._refresh)
 
     def _init_ui(self):
-        layout = QVBoxLayout(self)
+        # Content lives in a scroll area: with six resource cards plus engine /
+        # loaded / NInfer-telemetry groups the page's minimum height passed the
+        # window's 680px floor, and QVBoxLayout would rather squeeze the cards
+        # than admit it. Scrolling keeps every card at its honest height.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        content = QWidget()
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(16, 12, 16, 12)
         layout.setSpacing(12)
 
@@ -123,7 +153,40 @@ class MonitorPage(QWidget):
         loaded_layout.addWidget(self.loaded_status_label)
         layout.addWidget(self.loaded_group)
 
+        # NInfer reports pool/cache accounting on its own port; the backend
+        # folds it into loaded_models[].engine_stats. The whole group stays
+        # hidden for llama models — seven of the eight engine kinds have no
+        # such telemetry and an always-empty card would just be noise.
+        self.ninfer_group = QGroupBox(tr("monitor.ninfer_stats"))
+        ninfer_layout = QVBoxLayout(self.ninfer_group)
+        blocks_row = QHBoxLayout()
+        blocks_row.setSpacing(16)
+        self.ninfer_kv = self._make_metric_block(tr("monitor.ninfer_kv_pool"))
+        self.ninfer_cache = self._make_metric_block(tr("monitor.ninfer_host_cache"))
+        self.ninfer_queue = self._make_metric_block(tr("monitor.ninfer_pipeline"))
+        self.ninfer_reuse = self._make_metric_block(tr("monitor.ninfer_reuse"))
+        for block in (self.ninfer_kv, self.ninfer_cache,
+                      self.ninfer_queue, self.ninfer_reuse):
+            blocks_row.addWidget(block["box"], 1)
+        ninfer_layout.addLayout(blocks_row)
+        self.ninfer_note = QLabel("")
+        self.ninfer_note.setObjectName("subtitle")
+        self.ninfer_note.setWordWrap(True)
+        ninfer_layout.addWidget(self.ninfer_note)
+        self.ninfer_group.setVisible(False)
+        layout.addWidget(self.ninfer_group)
+
         layout.addStretch()
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget "
+                             "{ background: transparent; }")
+        scroll.setWidget(content)
+        outer.addWidget(scroll, 1)
+
         self._refresh()
 
     def _make_stat_card(self, name: str, segmented: bool = False) -> dict:
@@ -272,6 +335,161 @@ class MonitorPage(QWidget):
             f"  ·  {tr('monitor.mem_ram_short')} {side('ram')}"
         )
 
+    def _make_metric_block(self, title: str) -> dict:
+        """One compact column: caption, big value, a bar, a detail line.
+
+        Smaller than ``_make_stat_card`` on purpose — these four sit inside a
+        single group box and must not compete with the six resource cards above.
+        The bar is a ``SegmentBar`` with a single run so it shares the rounded
+        track and theming of the RAM/VRAM cards.
+        """
+        box = QWidget()
+        inner = QVBoxLayout(box)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(4)
+
+        caption = QLabel(title)
+        caption.setObjectName("subtitle")
+        inner.addWidget(caption)
+
+        value = QLabel("—")
+        value.setStyleSheet(f"font-size: 19px; font-weight: bold; color: {c('accent')};")
+        inner.addWidget(value)
+
+        bar = SegmentBar()
+        inner.addWidget(bar)
+
+        detail = QLabel("")
+        detail.setObjectName("subtitle")
+        detail.setWordWrap(True)
+        inner.addWidget(detail)
+
+        return {"box": box, "value": value, "bar": bar, "detail": detail}
+
+    @staticmethod
+    def _set_block(block: dict, value: str, used: float, capacity: float,
+                   detail: str, color: str) -> None:
+        block["value"].setText(value)
+        block["bar"].set_parts([(max(0.0, float(used)), color)], max(1.0, float(capacity)))
+        block["detail"].setText(detail)
+
+    @staticmethod
+    def _clear_block(block: dict) -> None:
+        block["value"].setText("—")
+        block["bar"].set_parts([], 0)
+        block["detail"].setText("")
+
+    @staticmethod
+    def _fmt_uptime(seconds: float) -> str:
+        seconds = int(seconds)
+        hours, rest = divmod(seconds, 3600)
+        minutes, secs = divmod(rest, 60)
+        if hours:
+            return f"{hours}h{minutes:02d}m"
+        if minutes:
+            return f"{minutes}m{secs:02d}s"
+        return f"{secs}s"
+
+    def _render_ninfer(self, loaded: list[dict]) -> None:
+        """Chart the loaded NInfer model's pool / cache accounting.
+
+        Each NInfer instance owns the whole GPU, so only one can be loaded in
+        practice; the note line still names it, because "whose numbers are
+        these" is the one thing a stats card must never leave open.
+        """
+        item = next((i for i in loaded if i.get("engine_kind") == "ninfer"), None)
+        if item is None:
+            self.ninfer_group.setVisible(False)
+            return
+
+        self.ninfer_group.setVisible(True)
+        name = (item.get("model") or {}).get("name") or "?"
+        telemetry = item.get("engine_stats")
+        if not telemetry:
+            for block in (self.ninfer_kv, self.ninfer_cache,
+                          self.ninfer_queue, self.ninfer_reuse):
+                self._clear_block(block)
+            self.ninfer_note.setText(tr("monitor.ninfer_unavailable").format(model=name))
+            return
+
+        kv = telemetry.get("kv") or {}
+        slots = telemetry.get("slots") or {}
+        reqs = telemetry.get("requests") or {}
+        tokens = telemetry.get("tokens") or {}
+
+        kv_used = kv.get("used_tokens", 0)
+        kv_cap = kv.get("capacity_tokens", 0)
+        self._set_block(
+            self.ninfer_kv,
+            f"{_fmt_count(kv_used)} / {_fmt_count(kv_cap)} tok",
+            kv_used, kv_cap,
+            tr("monitor.ninfer_kv_detail").format(
+                pages=kv.get("used_pages", 0), total=kv.get("capacity_pages", 0),
+                page=kv.get("page_tokens", 0), pct=_pct(kv_used, kv_cap)),
+            c("accent"),
+        )
+
+        cache = telemetry.get("cache") or {}
+        host_used = cache.get("host_used_bytes", 0)
+        host_cap = cache.get("host_capacity_bytes", 0)
+        self._set_block(
+            self.ninfer_cache,
+            f"{_fmt_bytes(host_used)} / {_fmt_bytes(host_cap)}",
+            host_used, host_cap,
+            tr("monitor.ninfer_cache_detail").format(
+                blocks=cache.get("device_blocks", 0),
+                evictable=cache.get("evictable_blocks", 0),
+                writes=cache.get("host_writes", 0),
+                restores=cache.get("host_restores", 0)),
+            c("warn"),
+        )
+
+        running = reqs.get("running", 0)
+        conc = slots.get("max_concurrency") or 1
+        self._set_block(
+            self.ninfer_queue,
+            tr("monitor.ninfer_running").format(
+                running=running, waiting=reqs.get("waiting", 0)),
+            running, conc,
+            tr("monitor.ninfer_pipeline_detail").format(
+                conc=conc,
+                slots=slots.get("state_slots", 0),
+                slots_total=slots.get("state_slots_total", 0),
+                queue=reqs.get("queue_depth", 0),
+                peak=reqs.get("peak_admitted", 0)),
+            c("green"),
+        )
+
+        reused = tokens.get("reused", 0)
+        prefill = tokens.get("prefill", 0)
+        self._set_block(
+            self.ninfer_reuse,
+            f"{_pct(reused, prefill):.1f}%",
+            reused, prefill,
+            tr("monitor.ninfer_reuse_detail").format(
+                reused=_fmt_count(reused), prefill=_fmt_count(prefill),
+                snapshots=cache.get("snapshots", 0),
+                hits=cache.get("snapshot_hits", 0)),
+            c("mem_compute"),
+        )
+
+        note = tr("monitor.ninfer_note").format(
+            model=name,
+            uptime=self._fmt_uptime(telemetry.get("uptime_seconds", 0)),
+            decode=_fmt_count(tokens.get("decode", 0)),
+            ctx=_fmt_count(slots.get("max_context", 0)),
+        )
+        pressure = telemetry.get("pressure") or {}
+        if pressure:
+            # A non-zero pressure counter means the admission/cache path had to
+            # degrade under load. Those zeros stay hidden above, so this line is
+            # the only place the user would ever see it move.
+            shown = ", ".join(f"{k}={v}" for k, v in list(pressure.items())[:3])
+            note += "  " + tr("monitor.ninfer_pressure").format(counters=shown)
+        if not telemetry.get("has_stats"):
+            note += "  " + tr("monitor.ninfer_stats_missing")
+        self.ninfer_note.setText(note)
+
     def _refresh(self):
         if self._refreshing:
             return
@@ -419,9 +637,11 @@ class MonitorPage(QWidget):
                 self.loaded_status_label.setText("\n".join(lines))
             else:
                 self.loaded_status_label.setText(tr("monitor.no_models_loaded"))
+            self._render_ninfer(loaded)
         else:
             self.engine_status_label.setText(tr("monitor.server_not_reachable"))
             self.loaded_status_label.setText("-")
+            self.ninfer_group.setVisible(False)
 
     def on_navigate(self):
         self._timer.start(2000)

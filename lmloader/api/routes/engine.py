@@ -1,5 +1,6 @@
 """Engine status, discovery & update routes."""
 
+import asyncio
 from pathlib import Path
 
 import yaml
@@ -11,6 +12,7 @@ from lmloader.engine.registry import engine_registry
 from lmloader.engine.lifecycle import lifecycle
 from lmloader.engine.discovery import discover_engines
 from lmloader.engine.kinds import ENGINE_KINDS
+from lmloader.engine.ninfer import fetch_telemetry
 from lmloader.infra.engine_store import engine_dir, bundled_binary, is_bundled
 from lmloader.infra.engine_updater import (
     check_latest, cuda_runtime_available, download_and_install, local_version,
@@ -49,12 +51,36 @@ def _rewrite_slot_path(slot: str, path: Path):
                                        allow_unicode=True), encoding="utf-8")
 
 
+async def _attach_engine_telemetry(loaded: list[dict]) -> None:
+    """Attach live engine counters to the loaded-model rows.
+
+    NInfer reports pool occupancy and context-cache savings on the engine's own
+    port. Reading them here keeps the GUI ignorant of engine ports, and puts
+    the timeout on a backend poll instead of the Qt page: a wedged engine then
+    costs one ``engine_stats: null`` instead of a stalled monitor page.
+
+    Failures are silent by design — the row still renders, just without the
+    statistics card. Only kinds with a telemetry implementation are touched, so
+    llama-backed rows (the vast majority) pay exactly nothing.
+    """
+    targets = [item for item in loaded if item.get("engine_kind") == "ninfer"]
+    if not targets:
+        return
+    results = await asyncio.gather(*[
+        fetch_telemetry(str(item.get("base_url") or f"http://127.0.0.1:{item.get('port')}"))
+        for item in targets
+    ])
+    for item, telemetry in zip(targets, results):
+        item["engine_stats"] = telemetry
+
+
 @router.get("/engine")
 async def get_engine():
     engines = await engine_registry.detect_all()
     if not engines:
         raise HTTPException(status_code=404, detail="No engine available")
     loaded = await lifecycle.get_loaded_models()
+    await _attach_engine_telemetry(loaded)
     return {
         "engines": {name: engine.to_dict() for name, engine in engines.items()},
         "loaded_models": loaded,
