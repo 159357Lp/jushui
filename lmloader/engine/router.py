@@ -237,6 +237,21 @@ class LaunchConfig:
 class EngineRouter:
     """Routes models to the correct engine based on quantization/format."""
 
+    @staticmethod
+    def _engine_slot_config(engine_slot: str):
+        """Config for an engine slot, whether it is a fixed slot or a custom one.
+
+        The fixed slots (primary/ternary) live as attributes on
+        `settings.engines`; a custom engine (registered through
+        `custom_engines` in config.yaml) has no such attribute, so its
+        settings live in `settings.engines.custom[name]`.
+        """
+        slot = getattr(settings.engines, engine_slot, None)
+        if slot is not None:
+            return slot
+        custom = getattr(settings.engines, "custom", None) or {}
+        return custom.get(engine_slot)
+
     def select_engine_slot(self, model: ModelRecord) -> str:
         """Select engine slot based on model quantization type (GGUF models)."""
         quant_type = model.quantization.upper()
@@ -473,14 +488,42 @@ class EngineRouter:
         # card or OOMs on load. --max-context is only the logical ceiling of a
         # request. Measured on a 16 GB 5080 Laptop: weights 5.52 GiB + host KV
         # 8 GiB pinned, then `auto` grants ~115k-120k KV tokens.
+        #
+        # Speculative decoding is the one switch that actually moves decode
+        # throughput on this artifact. NInfer ships the official recipe for it
+        # (configs/bonsai2.5-27b-mtp.ini, for this very model) and it is worth
+        # +63% decode: A/B on a fixed 400-token workload, 3 rounds each,
+        #   no spec              86.7 t/s
+        #   --spec mtp -d 3     141.3 t/s   (accepted 246/469 = 52.5%)
+        #   --spec mtp -d 4     143.0 t/s
+        #   --spec mtp -d 6     107.3 t/s   (verification cost eats the gain)
+        # So d=3 is the sweet spot; d=6 is 25% *slower* than no spec at all.
+        #
+        # The KV dtype is the other half. bf16 KV costs 4x the memory of rk8v4,
+        # so the same free VRAM buys 120k tokens instead of 268k — and rk8v4
+        # measured *no slower* (88.1 vs 88.3 t/s). A 16 GB card therefore
+        # trades a KV pool nobody could use for one that fits a long session.
+        #
+        # --gdn-state-fp16 keeps the GDN recurrent state in FP16 (halves each
+        # host state image) and --fast-prefill-kernel switches the rk* cache to
+        # the FP16-PV prompt kernel. Both are part of the shipped recipe.
         if kind == "ninfer":
             host = "127.0.0.1"
             cfg = run_config or {}
             ctx = cfg.get("ctx_size")
+            slot_cfg = self._engine_slot_config(engine_slot)
+            defaults = getattr(slot_cfg, "defaults", None)
             if not ctx:
-                slot_cfg = getattr(settings.engines, engine_slot, None)
-                defaults = getattr(slot_cfg, "defaults", None)
                 ctx = getattr(defaults, "ctx_size", None) or 32768
+            # NInfer-only knobs live in their own config section — the
+            # llama-style defaults (n_gpu_layers, ubatch_size, ...) mean
+            # nothing to this engine and its branch never reads them.
+            ncfg = getattr(slot_cfg, "ninfer", None)
+            spec = getattr(ncfg, "spec", "mtp") or "none"
+            draft = int(getattr(ncfg, "draft_tokens", 3) or 0)
+            kv_dtype = getattr(ncfg, "kv_dtype", "rk8v4") or "bf16"
+            graph_allow = int(getattr(ncfg, "cuda_graph_allowance_mib", 256) or 0)
+
             args = [
                 model.path,
                 "--host", host,
@@ -491,10 +534,21 @@ class EngineRouter:
                 "--model-id", model.name,
                 "--max-context", str(int(ctx)),
                 "--kv-capacity", "auto",
+                # Speculative decoding: the artifact carries an MTP head.
+                "--spec", spec,
+                "--draft-tokens", str(draft),
+                # rk8v4 KV: same speed, 2.2x the pool (268k vs 120k tokens).
+                "--kv-dtype", kv_dtype,
+                "--gdn-state-fp16",
+                "--fast-prefill-kernel",
+                # Without this the KV sizing leaves CUDA Graphs a 24 MiB
+                # allowance while the graphs need ~50 MiB, and the engine
+                # downgrades them (WARN in the log).
+                "--cuda-graph-allowance-mib", str(graph_allow),
             ]
             logger.info(
                 f"Launch config for {model.name} (NInfer): port={port}, "
-                f"max_context={int(ctx)}, kv=auto"
+                f"max_context={int(ctx)}, kv=auto/rk8v4, spec=mtp/d3"
             )
             return LaunchConfig(
                 model_path=model.path,

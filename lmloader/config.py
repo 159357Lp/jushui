@@ -53,10 +53,39 @@ class EngineDefaultsConfig(BaseModel):
     dry_multiplier: float = 0.8
 
 
+class NInferConfig(BaseModel):
+    """NInfer 引擎的专属调参。
+
+    NInfer 与 llama.cpp 是两套完全不同的引擎语义，所以不复用
+    EngineDefaultsConfig 里那些 llama 专属字段（n_gpu_layers / ubatch_size /
+    cache_ram_mb 对 NInfer 完全无效，NInfer 分支根本不读它们）。
+    放在独立段里，也避免和 llama 侧的 spec_draft_max 混淆——两者是不同
+    引擎的不同 MTP 实现。
+    """
+
+    # 投机解码后端。none / mtp / dflash / dflash2 / dspark / dspine。
+    # NInfer 的 Bonsai 2.5 artifact 自带 MTP head，实测开 mtp 后 decode
+    # 从 83~88 t/s 提到 141~147 t/s（+63%~77%）。
+    spec: str = "mtp"
+    # 每轮验证几个 draft。实测 d=3 最稳（极差 2.9%），d=4 中位略高但极差
+    # 10.9%（偶发掉到 134），d=6 比不开 spec 还慢 25%。
+    draft_tokens: int = 3
+    # KV cache 存储格式。rk8v4 与 bf16 速度相同（88.1 vs 88.3 t/s），但同
+    # 份空闲显存能开 268k tokens 而不是 120k —— 16 GB 卡上这是实打实的
+    # 上下文容量。代价：KV 精度低于 bf16。
+    kv_dtype: str = "rk8v4"
+    # 显存预算里给 CUDA Graph 留的额度（MiB）。不给的话 KV sizing 只留
+    # 24 MiB 而图需要 ~50 MiB，引擎会打 WARN 并降级。
+    cuda_graph_allowance_mib: int = 256
+
+
 
 class EngineSlotConfig(BaseModel):
     binary_path: str = ""
     defaults: EngineDefaultsConfig = EngineDefaultsConfig()
+    # NInfer-only knobs. Kept out of `defaults` because they are meaningless
+    # to llama.cpp (and vice versa) — see NInferConfig.
+    ninfer: NInferConfig = NInferConfig()
     # Seconds to wait for a freshly launched engine to pass /health.
     # Lives on the SLOT (not on defaults) because that is where the settings
     # page reads and writes it — it used to live under defaults, where the UI
@@ -83,6 +112,11 @@ class EnginesConfig(BaseModel):
         update_kind="prism",
         update_subdir="",
     )
+    # Per-custom-engine settings, keyed by the engine's name (the same key
+    # used in `custom_engines` in config.yaml). Custom engines are not part
+    # of the fixed primary/ternary slots, so their tunables live here rather
+    # than in `defaults` (which would apply llama semantics to them).
+    custom: dict[str, EngineSlotConfig] = {}
 
 
 class PortRangeConfig(BaseModel):
