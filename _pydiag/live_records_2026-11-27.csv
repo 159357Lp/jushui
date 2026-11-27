@@ -1,0 +1,13 @@
+﻿id,ts,source,decode_tps,prefill_tps,prompt_tokens,gen_tokens,spec,draft_tokens,kv_dtype,优化参数,配置阶段
+9064,2026-11-27T15:56:57,live,85.1,703.9,34,70,none,0,-,(无),线上现状(无优化)
+9065,2026-11-27T15:59:33,live,90.5,792.6,30,110,none,0,-,(无),线上现状(无优化)
+9066,2026-11-27T15:59:36,live,86.9,884.4,30,230,none,0,-,(无),线上现状(无优化)
+9067,2026-11-27T15:59:40,live,87.9,834.5,30,350,none,0,-,(无),线上现状(无优化)
+9068,2026-11-27T16:11:08,live,83.4,825.1,30,70,none,0,-,(无),线上现状(无优化)
+9069,2026-11-27T16:11:10,live,80.7,800.1,30,150,none,0,-,(无),线上现状(无优化)
+9070,2026-11-27T16:15:54,live,99.4,690.6,24,50,none,0,-,(无),线上现状(无优化)
+9071,2026-11-27T16:15:55,live,89.5,719.6,24,110,none,0,-,(无),线上现状(无优化)
+9072,2026-11-27T16:15:57,live,85.8,715.3,24,170,none,0,-,(无),线上现状(无优化)
+9073,2026-11-27T17:32:21,live,209.0,117.3,34,90,mtp,3,rk8v4,--spec --draft-tokens --kv-dtype --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib,已优化
+9074,2026-11-27T17:32:22,live,198.1,750.7,34,190,mtp,3,rk8v4,--spec --draft-tokens --kv-dtype --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib,已优化
+9075,2026-11-27T17:32:24,live,215.9,694.2,34,290,mtp,3,rk8v4,--spec --draft-tokens --kv-dtype --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib,已优化

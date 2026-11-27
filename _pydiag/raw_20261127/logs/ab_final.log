@@ -1,0 +1,42 @@
+
+=== [baseline] 线上现状：bf16 KV / 无 spec ===
+  args: (baseline)
+  启动耗时 524 ms，显存 1647 MiB
+  round1: 未从日志解析到 req# 行
+  round2: decode 86.7 t/s | prefill 415.8 t/s | TTFT 212 ms | prompt 88 gen 400
+  round3: 未从日志解析到 req# 行
+  >> 中位: decode 86.7 t/s | prefill 415.8 t/s | TTFT 212.0 ms
+
+=== [best] MTP3 + rk8v4 + gdn-fp16 + fast-prefill + graph allowance ===
+  args: --spec mtp --draft-tokens 3 --kv-dtype rk8v4 --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib 256
+  启动耗时 516 ms，显存 1627 MiB
+  round1: 未从日志解析到 req# 行
+  round2: decode 141.3 t/s | prefill 479.7 t/s | TTFT 184 ms | prompt 88 gen 400
+  round3: 未从日志解析到 req# 行
+  >> 中位: decode 141.3 t/s | prefill 479.7 t/s | TTFT 184.0 ms
+
+=== [best_64k] best 但 max-context 提到 65536 ===
+  args: --spec mtp --draft-tokens 3 --kv-dtype rk8v4 --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib 256
+  启动耗时 526 ms，显存 1714 MiB
+  round1: 未从日志解析到 req# 行
+  round2: decode 145.7 t/s | prefill 301.3 t/s | TTFT 293 ms | prompt 88 gen 400
+  round3: 未从日志解析到 req# 行
+  >> 中位: decode 145.7 t/s | prefill 301.3 t/s | TTFT 293.0 ms
+
+=== [best_256k] best 但 max-context 提到 262144（官方配方同档） ===
+  args: --spec mtp --draft-tokens 3 --kv-dtype rk8v4 --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib 256
+  启动耗时 517 ms，显存 1714 MiB
+  round1: 未从日志解析到 req# 行
+  round2: decode 145.3 t/s | prefill 485.5 t/s | TTFT 182 ms | prompt 88 gen 400
+  round3: 未从日志解析到 req# 行
+  >> 中位: decode 145.3 t/s | prefill 485.5 t/s | TTFT 182.0 ms
+
+============================================================================================
+group              decode  prefill    TTFT    KV tok    dtype  freeMiB  peakMiB   load
+--------------------------------------------------------------------------------------------
+baseline             86.7    415.8     212    120192     bf16      805    15689    524
+best                141.3    479.7     184    268160    rk8v4     1017    15511    516 (+63.0%)
+best_64k            145.7    301.3     293    268160    rk8v4     1085    15514    526 (+68.1%)
+best_256k           145.3    485.5     182    268160    rk8v4     1085    15508    517 (+67.6%)
+============================================================================================
+已写入 D:/ninfer_build/ninfer_speed_ab_20261127.json

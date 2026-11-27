@@ -1,0 +1,19 @@
+ninfer-serve: CUDA 13 backend
+2026-11-27 16:26:47.704  INFO  build 2026-11-27.1+cbb6b02 (nvcc 13.4.92, 75 80 86 89 120a)
+2026-11-27 16:26:47.709  INFO  starting engine
+2026-11-27 16:26:48.056  INFO  engine | device profile nvidia-geforce-rtx-5080-laptop-gpu-sm120: 161 routed keys (calibration)
+2026-11-27 16:26:48.674  INFO  loading weights | 5.52 GiB
+2026-11-27 16:26:49.950  INFO  weights ready | 5.52 GiB | 1.3s | 4.33 GiB/s
+2026-11-27 16:26:50.750  INFO  CUDA graphs ready | 47.9 ms
+2026-11-27 16:26:50.750  INFO  pinning host KV | 8.00 GiB
+2026-11-27 16:26:50.981  INFO  host KV pinned | 8.00 GiB | 231 ms
+2026-11-27 16:26:50.983  INFO  engine ready | bonsai2.5-27b | total 3.3s | weights 5.52 GiB | CUDA sync auto
+2026-11-27 16:26:50.983  INFO  capacity | KV 276,352 tokens, rk8v4, auto | pages 4,318/33,554,431 | runtime 8.19 GiB | free 1.02 GiB
+2026-11-27 16:26:50.983  INFO  context cache | 1 active + 3 cached device states | host 0 states, 0 B KV | private 1 | shared 0 | anchors 0
+2026-11-27 16:26:50.983  INFO  host cache budget | 8.00 GiB total | 74.8 MiB per state image | 1.59 MiB per host KV page group | 0 anchors per continuation | state capped at half
+2026-11-27 16:26:51.273  INFO  warmup complete | 290 ms
+2026-11-27 16:26:51.274  INFO  listening on http://127.0.0.1:8097 | model ab-test | auth disabled
+2026-11-27 16:26:51.274  INFO  api base http://127.0.0.1:8097/v1
+2026-11-27 16:26:52.045  INFO  req#1 started | openai-chat non-stream | 1 message | max output 400 | thinking template default
+2026-11-27 16:26:56.286  INFO  throughput | 5.0s | prefill 17.6 tok/s (88 tok) | decode 72.4 tok/s (363 tok) | running 1 (decode-ready 1) | batch 1.00 | host 1.2% (61.8 ms)
+2026-11-27 16:26:56.695  INFO  req#1 done | openai-chat | output limit | prompt 88 | output 400 | cache 0 (0.0%) | TTFT 71.6 ms | total 4.7s | prefill 1.24k tok/s | decode 87.4 tok/s

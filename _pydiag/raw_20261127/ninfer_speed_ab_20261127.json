@@ -1,0 +1,171 @@
+[
+  {
+    "name": "baseline",
+    "note": "线上现状：bf16 KV / 无 spec",
+    "args": [],
+    "load_ms": 524,
+    "capacity": {
+      "load_error": "HTTP Error 503: Service Unavailable",
+      "kv_tokens": 120192,
+      "kv_dtype": "bf16",
+      "runtime_gib": 8.19,
+      "free_mib": 805.0
+    },
+    "rounds": [
+      {
+        "prompt_tokens": 88,
+        "gen_tokens": 400,
+        "cached_tokens": 0,
+        "ttft_ms": 212.0,
+        "total_ms": 4800.0,
+        "prefill_tps": 415.8,
+        "decode_tps": 86.7
+      }
+    ],
+    "peak_mem_mib": 15689,
+    "decode_median": 86.7,
+    "decode_all": [
+      86.7
+    ],
+    "prefill_median": 415.8,
+    "prefill_all": [
+      415.8
+    ],
+    "ttft_median_ms": 212.0
+  },
+  {
+    "name": "best",
+    "note": "MTP3 + rk8v4 + gdn-fp16 + fast-prefill + graph allowance",
+    "args": [
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "3",
+      "--kv-dtype",
+      "rk8v4",
+      "--gdn-state-fp16",
+      "--fast-prefill-kernel",
+      "--cuda-graph-allowance-mib",
+      "256"
+    ],
+    "load_ms": 516,
+    "capacity": {
+      "load_error": "HTTP Error 503: Service Unavailable",
+      "kv_tokens": 268160,
+      "kv_dtype": "rk8v4",
+      "runtime_gib": 7.83,
+      "free_mib": 1016.8
+    },
+    "rounds": [
+      {
+        "prompt_tokens": 88,
+        "gen_tokens": 400,
+        "cached_tokens": 0,
+        "ttft_ms": 184.0,
+        "total_ms": 3000.0,
+        "prefill_tps": 479.7,
+        "decode_tps": 141.3
+      }
+    ],
+    "peak_mem_mib": 15511,
+    "decode_median": 141.3,
+    "decode_all": [
+      141.3
+    ],
+    "prefill_median": 479.7,
+    "prefill_all": [
+      479.7
+    ],
+    "ttft_median_ms": 184.0
+  },
+  {
+    "name": "best_64k",
+    "note": "best 但 max-context 提到 65536",
+    "args": [
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "3",
+      "--kv-dtype",
+      "rk8v4",
+      "--gdn-state-fp16",
+      "--fast-prefill-kernel",
+      "--cuda-graph-allowance-mib",
+      "256"
+    ],
+    "load_ms": 526,
+    "capacity": {
+      "load_error": "HTTP Error 503: Service Unavailable",
+      "kv_tokens": 268160,
+      "kv_dtype": "rk8v4",
+      "runtime_gib": 7.83,
+      "free_mib": 1085.44
+    },
+    "rounds": [
+      {
+        "prompt_tokens": 88,
+        "gen_tokens": 400,
+        "cached_tokens": 0,
+        "ttft_ms": 293.0,
+        "total_ms": 3000.0,
+        "prefill_tps": 301.3,
+        "decode_tps": 145.7
+      }
+    ],
+    "peak_mem_mib": 15514,
+    "decode_median": 145.7,
+    "decode_all": [
+      145.7
+    ],
+    "prefill_median": 301.3,
+    "prefill_all": [
+      301.3
+    ],
+    "ttft_median_ms": 293.0
+  },
+  {
+    "name": "best_256k",
+    "note": "best 但 max-context 提到 262144（官方配方同档）",
+    "args": [
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "3",
+      "--kv-dtype",
+      "rk8v4",
+      "--gdn-state-fp16",
+      "--fast-prefill-kernel",
+      "--cuda-graph-allowance-mib",
+      "256"
+    ],
+    "load_ms": 517,
+    "capacity": {
+      "load_error": "HTTP Error 503: Service Unavailable",
+      "kv_tokens": 268160,
+      "kv_dtype": "rk8v4",
+      "runtime_gib": 7.83,
+      "free_mib": 1085.44
+    },
+    "rounds": [
+      {
+        "prompt_tokens": 88,
+        "gen_tokens": 400,
+        "cached_tokens": 0,
+        "ttft_ms": 182.0,
+        "total_ms": 2900.0,
+        "prefill_tps": 485.5,
+        "decode_tps": 145.3
+      }
+    ],
+    "peak_mem_mib": 15508,
+    "decode_median": 145.3,
+    "decode_all": [
+      145.3
+    ],
+    "prefill_median": 485.5,
+    "prefill_all": [
+      485.5
+    ],
+    "ttft_median_ms": 182.0
+  }
+]

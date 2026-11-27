@@ -1,0 +1,6 @@
+ninfer-serve: CUDA 13 backend
+2026-11-27 17:24:15.743  INFO  build 2026-11-27.1+cbb6b02 (nvcc 13.4.92, 75 80 86 89 120a)
+2026-11-27 17:24:15.749  INFO  starting engine
+2026-11-27 17:24:16.077  INFO  engine | device profile nvidia-geforce-rtx-5080-laptop-gpu-sm120: 161 routed keys (calibration)
+2026-11-27 17:24:16.623  INFO  loading weights | 5.88 GiB
+2026-11-27 17:24:18.163  INFO  weights ready | 5.88 GiB | 1.5s | 3.82 GiB/s

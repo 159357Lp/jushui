@@ -1,0 +1,78 @@
+{
+  "d3": [
+    {
+      "decode_tps": 143.98933829320669,
+      "prefill_tps": 341.36849753970847,
+      "prompt_n": 7,
+      "gen_n": 400
+    },
+    {
+      "decode_tps": 143.72847292387914,
+      "prefill_tps": 351.7835425607832,
+      "prompt_n": 7,
+      "gen_n": 400
+    },
+    {
+      "decode_tps": 144.33203748002774,
+      "prefill_tps": 299.7781641585227,
+      "prompt_n": 7,
+      "gen_n": 400
+    },
+    {
+      "decode_tps": 144.04410652202472,
+      "prefill_tps": 353.28733868647765,
+      "prompt_n": 7,
+      "gen_n": 400
+    },
+    {
+      "decode_tps": 144.04769993369473,
+      "prefill_tps": 304.77318344297913,
+      "prompt_n": 7,
+      "gen_n": 400
+    },
+    {
+      "decode_tps": 144.01576593648147,
+      "prefill_tps": 353.8033864038413,
+      "prompt_n": 7,
+      "gen_n": 400
+    }
+  ],
+  "d4": [
+    {
+      "decode_tps": 139.05325227260587,
+      "prefill_tps": 313.78174238518955,
+      "prompt_n": 7,
+      "gen_n": 400
+    },
+    {
+      "decode_tps": 137.9501002333673,
+      "prefill_tps": 361.2418462554703,
+      "prompt_n": 7,
+      "gen_n": 400
+    },
+    {
+      "decode_tps": 138.07674596228472,
+      "prefill_tps": 349.5351182926708,
+      "prompt_n": 7,
+      "gen_n": 400
+    },
+    {
+      "decode_tps": 137.51760457981186,
+      "prefill_tps": 345.2987574177572,
+      "prompt_n": 7,
+      "gen_n": 400
+    },
+    {
+      "decode_tps": 136.24659281076924,
+      "prefill_tps": 293.43584025352857,
+      "prompt_n": 7,
+      "gen_n": 400
+    },
+    {
+      "decode_tps": 115.81952473356428,
+      "prefill_tps": 143.86744464700067,
+      "prompt_n": 7,
+      "gen_n": 400
+    }
+  ]
+}

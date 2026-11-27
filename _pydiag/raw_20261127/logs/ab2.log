@@ -1,0 +1,78 @@
+
+=== [long_baseline] 长 prompt + 线上现状参数 ===
+  args: (baseline)
+  启动 523 ms，显存 1623 MiB
+  round1: 未解析到 req# 行
+  round2: decode 83.0 | prefill 1946.9 | TTFT 2404ms | prompt 4681 cache 0 gen 512
+  round3: decode 82.9 | prefill 2074.6 | TTFT 2256ms | prompt 4681 cache 0 gen 512
+
+=== [long_best] 长 prompt + MTP3/rk8v4/fast-prefill ===
+  args: --spec mtp --draft-tokens 3 --kv-dtype rk8v4 --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib 256
+  启动 510 ms，显存 1578 MiB
+  round1: 未解析到 req# 行
+  round2: decode 146.1 | prefill 1916.4 | TTFT 2443ms | prompt 4681 cache 0 gen 375
+  round3: decode 147.2 | prefill 2064.6 | TTFT 2267ms | prompt 4681 cache 0 gen 420
+
+=== [long_best_cublas] long_best + prefill-cublas + chunk 4096 ===
+  args: --spec mtp --draft-tokens 3 --kv-dtype rk8v4 --gdn-state-fp16 --fast-prefill-kernel --prefill-cublas --prefill-chunk 4096 --cuda-graph-allowance-mib 256
+  启动 510 ms，显存 1578 MiB
+  round1: 未解析到 req# 行
+  round2: decode 140.6 | prefill 1812.0 | TTFT 2583ms | prompt 4681 cache 0 gen 392
+  round3: decode 138.4 | prefill 1884.4 | TTFT 2484ms | prompt 4681 cache 0 gen 431
+
+=== [long_best_lmhead] long_best + lm-head-draft（优化 proposal head） ===
+  args: --spec mtp --draft-tokens 3 --kv-dtype rk8v4 --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib 256 --lm-head-draft
+  启动 524 ms，显存 1578 MiB
+  round1: 未解析到 req# 行
+  round2: decode 146.2 | prefill 1956.9 | TTFT 2392ms | prompt 4681 cache 0 gen 375
+  round3: decode 146.9 | prefill 2064.4 | TTFT 2268ms | prompt 4681 cache 0 gen 420
+
+=== [long_best_fullhead] long_best + full-draft-head（完整输出头） ===
+  args: --spec mtp --draft-tokens 3 --kv-dtype rk8v4 --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib 256 --full-draft-head
+  启动 509 ms，显存 1573 MiB
+  round1: 未解析到 req# 行
+  round2: decode 135.0 | prefill 1942.3 | TTFT 2410ms | prompt 4681 cache 0 gen 405
+  round3: decode 143.7 | prefill 2063.3 | TTFT 2269ms | prompt 4681 cache 0 gen 423
+
+=== [long_best_mtp4] long_best 但 draft-tokens=4 ===
+  args: --spec mtp --draft-tokens 4 --kv-dtype rk8v4 --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib 256
+  启动 533 ms，显存 1573 MiB
+  round1: 未解析到 req# 行
+  round2: decode 146.7 | prefill 1878.4 | TTFT 2492ms | prompt 4681 cache 0 gen 375
+  round3: decode 154.4 | prefill 2061.8 | TTFT 2270ms | prompt 4681 cache 0 gen 512
+
+=== [long_best_adaptive] long_best + adaptive-mtp ===
+  args: --spec mtp --draft-tokens 4 --adaptive-mtp --kv-dtype rk8v4 --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib 256
+  启动 512 ms，显存 1573 MiB
+  round1: 未解析到 req# 行
+  round2: decode 142.5 | prefill 1954.8 | TTFT 2395ms | prompt 4681 cache 0 gen 383
+  round3: decode 147.7 | prefill 2060.7 | TTFT 2272ms | prompt 4681 cache 0 gen 422
+
+=== [long_best_clock] long_best + gpu-clock-floor 2400MHz ===
+  args: --spec mtp --draft-tokens 3 --kv-dtype rk8v4 --gdn-state-fp16 --fast-prefill-kernel --cuda-graph-allowance-mib 256 --gpu-clock-floor 2400
+  启动 512 ms，显存 1577 MiB
+  round1: 未解析到 req# 行
+  round2: decode 137.1 | prefill 1795.3 | TTFT 2607ms | prompt 4681 cache 0 gen 375
+  round3: decode 138.2 | prefill 1858.4 | TTFT 2519ms | prompt 4681 cache 0 gen 420
+
+=== [long_baseline_clock] baseline + gpu-clock-floor 2400MHz（单独看时钟的贡献） ===
+  args: --gpu-clock-floor 2400
+  启动 508 ms，显存 1575 MiB
+  round1: 未解析到 req# 行
+  round2: decode 84.6 | prefill 1735.1 | TTFT 2698ms | prompt 4681 cache 0 gen 512
+  round3: decode 84.1 | prefill 1883.7 | TTFT 2485ms | prompt 4681 cache 0 gen 512
+
+================================================================================================
+group                    decode   prefill     TTFT  prompt    KV tok    dtype    peak
+------------------------------------------------------------------------------------------------
+long_baseline              83.0    2010.8     2330    4681    120192     bf16   15608
+long_best                 146.7    1990.5     2355    4681    268160    rk8v4   15376 (+76.8%)
+long_best_cublas          139.5    1848.2     2534    4681    244544    rk8v4   15376 (+68.2%)
+long_best_lmhead          146.5    2010.7     2330    4681    268160    rk8v4   15371 (+76.6%)
+long_best_fullhead        139.4    2002.8     2339    4681    273408    rk8v4   15369 (+68.0%)
+long_best_mtp4            150.5    1970.1     2381    4681    268160    rk8v4   15377 (+81.4%)
+long_best_adaptive        145.1    2007.8     2333    4681    268160    rk8v4   15385 (+74.9%)
+long_best_clock           137.7    1826.8     2563    4681    268160    rk8v4   15391 (+65.9%)
+long_baseline_clock        84.3    1809.4     2591    4681    120192     bf16   15598 (+1.7%)
+================================================================================================
+已写入 D:/ninfer_build/ninfer_speed_ab2_20261127.json

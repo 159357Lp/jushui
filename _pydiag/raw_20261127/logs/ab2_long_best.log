@@ -1,0 +1,23 @@
+ninfer-serve: CUDA 13 backend
+2026-11-27 16:57:22.534  INFO  build 2026-11-27.1+cbb6b02 (nvcc 13.4.92, 75 80 86 89 120a)
+2026-11-27 16:57:22.540  INFO  starting engine
+2026-11-27 16:57:22.815  INFO  engine | device profile nvidia-geforce-rtx-5080-laptop-gpu-sm120: 161 routed keys (calibration)
+2026-11-27 16:57:23.427  INFO  loading weights | 5.88 GiB
+2026-11-27 16:57:24.983  INFO  weights ready | 5.88 GiB | 1.6s | 3.78 GiB/s
+2026-11-27 16:57:25.891  INFO  CUDA graphs ready | 189 ms
+2026-11-27 16:57:25.891  INFO  pinning host KV | 8.00 GiB
+2026-11-27 16:57:26.065  INFO  host KV pinned | 8.00 GiB | 174 ms
+2026-11-27 16:57:26.067  INFO  engine ready | bonsai2.5-27b | total 3.5s | weights 5.88 GiB | CUDA sync auto
+2026-11-27 16:57:26.067  INFO  capacity | KV 268,160 tokens, rk8v4, auto | pages 4,190/33,554,431 | runtime 7.83 GiB | free 1.06 GiB
+2026-11-27 16:57:26.067  INFO  context cache | 1 active + 3 cached device states | host 0 states, 0 B KV | private 1 | shared 0 | anchors 0
+2026-11-27 16:57:26.067  INFO  host cache budget | 8.00 GiB total | 74.8 MiB per state image | 1.59 MiB per host KV page group | 0 anchors per continuation | state capped at half
+2026-11-27 16:57:26.337  INFO  warmup complete | 269 ms
+2026-11-27 16:57:26.337  INFO  listening on http://127.0.0.1:8098 | model ab2-test | auth disabled
+2026-11-27 16:57:26.337  INFO  api base http://127.0.0.1:8098/v1
+2026-11-27 16:59:25.687  INFO  req#1 started | openai-chat non-stream | 1 message | max output 512 | thinking template default
+2026-11-27 16:59:26.344  INFO  throughput | 5.0s | running 1 (prefill 1) | host 0.0% (13 us)
+2026-11-27 16:59:30.695  INFO  req#1 done | openai-chat | stop token | prompt 4,681 | output 375 | cache 0 (0.0%) | TTFT 2.4s | total 5.0s | prefill 1.92k tok/s | decode 146.7 tok/s | mtp accepted 234/423 (55.3%)
+2026-11-27 16:59:31.353  INFO  throughput | 5.0s | prefill 934.5 tok/s (4,681 tok) | decode 74.7 tok/s (374 tok) | running 0 | batch 1.00 | host 17.3% (867 ms)
+2026-11-27 16:59:33.102  INFO  req#2 started | openai-chat non-stream | 1 message | max output 512 | thinking template default
+2026-11-27 16:59:36.338  INFO  throughput | 5.0s | prefill 938.9 tok/s (4,681 tok) | decode 25.3 tok/s (126 tok) | running 1 (decode-ready 1) | batch 1.00 | host 13.2% (658 ms)
+2026-11-27 16:59:38.220  INFO  req#2 done | openai-chat | stop token | prompt 4,681 | output 420 | cache 0 (0.0%) | TTFT 2.3s | total 5.1s | prefill 2.06k tok/s | decode 147.8 tok/s | mtp accepted 264/471 (56.1%)

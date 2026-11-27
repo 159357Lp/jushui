@@ -1,0 +1,423 @@
+[
+  {
+    "name": "long_baseline",
+    "note": "长 prompt + 线上现状参数",
+    "args": [],
+    "load_ms": 523,
+    "capacity": {
+      "kv_tokens": 120192,
+      "kv_dtype": "bf16"
+    },
+    "peak_mem_mib": 15608,
+    "rounds": [
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 512,
+        "cached_tokens": 0,
+        "ttft_ms": 2404.3363000000004,
+        "total_ms": 6156.3656,
+        "prefill_tps": 1946.8990257311339,
+        "decode_tps": 83.00351752988809
+      },
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 512,
+        "cached_tokens": 0,
+        "ttft_ms": 2256.3360000000002,
+        "total_ms": 6162.270399999999,
+        "prefill_tps": 2074.6023641868937,
+        "decode_tps": 82.92398204402066
+      }
+    ],
+    "decode_median": 82.96,
+    "prefill_median": 2010.75,
+    "ttft_median_ms": 2330.3,
+    "prompt_median": 4681
+  },
+  {
+    "name": "long_best",
+    "note": "长 prompt + MTP3/rk8v4/fast-prefill",
+    "args": [
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "3",
+      "--kv-dtype",
+      "rk8v4",
+      "--gdn-state-fp16",
+      "--fast-prefill-kernel",
+      "--cuda-graph-allowance-mib",
+      "256"
+    ],
+    "load_ms": 510,
+    "capacity": {
+      "kv_tokens": 268160,
+      "kv_dtype": "rk8v4"
+    },
+    "peak_mem_mib": 15376,
+    "rounds": [
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 375,
+        "cached_tokens": 0,
+        "ttft_ms": 2442.5947,
+        "total_ms": 2559.2715,
+        "prefill_tps": 1916.4047150352042,
+        "decode_tps": 146.1353357781697
+      },
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 420,
+        "cached_tokens": 0,
+        "ttft_ms": 2267.2412,
+        "total_ms": 2846.7400000000002,
+        "prefill_tps": 2064.6237374303187,
+        "decode_tps": 147.18590387601256
+      }
+    ],
+    "decode_median": 146.66,
+    "prefill_median": 1990.51,
+    "ttft_median_ms": 2354.9,
+    "prompt_median": 4681
+  },
+  {
+    "name": "long_best_cublas",
+    "note": "long_best + prefill-cublas + chunk 4096",
+    "args": [
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "3",
+      "--kv-dtype",
+      "rk8v4",
+      "--gdn-state-fp16",
+      "--fast-prefill-kernel",
+      "--prefill-cublas",
+      "--prefill-chunk",
+      "4096",
+      "--cuda-graph-allowance-mib",
+      "256"
+    ],
+    "load_ms": 510,
+    "capacity": {
+      "kv_tokens": 244544,
+      "kv_dtype": "rk8v4"
+    },
+    "peak_mem_mib": 15376,
+    "rounds": [
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 392,
+        "cached_tokens": 0,
+        "ttft_ms": 2583.282,
+        "total_ms": 2780.6598999999997,
+        "prefill_tps": 1812.0360069090405,
+        "decode_tps": 140.61410386793438
+      },
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 431,
+        "cached_tokens": 0,
+        "ttft_ms": 2484.0152,
+        "total_ms": 3106.5407999999998,
+        "prefill_tps": 1884.449016254007,
+        "decode_tps": 138.4176251604357
+      }
+    ],
+    "decode_median": 139.52,
+    "prefill_median": 1848.24,
+    "ttft_median_ms": 2533.6,
+    "prompt_median": 4681
+  },
+  {
+    "name": "long_best_lmhead",
+    "note": "long_best + lm-head-draft（优化 proposal head）",
+    "args": [
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "3",
+      "--kv-dtype",
+      "rk8v4",
+      "--gdn-state-fp16",
+      "--fast-prefill-kernel",
+      "--cuda-graph-allowance-mib",
+      "256",
+      "--lm-head-draft"
+    ],
+    "load_ms": 524,
+    "capacity": {
+      "kv_tokens": 268160,
+      "kv_dtype": "rk8v4"
+    },
+    "peak_mem_mib": 15371,
+    "rounds": [
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 375,
+        "cached_tokens": 0,
+        "ttft_ms": 2392.0170000000003,
+        "total_ms": 2558.5397,
+        "prefill_tps": 1956.925891412979,
+        "decode_tps": 146.17713377673994
+      },
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 420,
+        "cached_tokens": 0,
+        "ttft_ms": 2267.5114,
+        "total_ms": 2852.3678,
+        "prefill_tps": 2064.377713823181,
+        "decode_tps": 146.89550204570392
+      }
+    ],
+    "decode_median": 146.54,
+    "prefill_median": 2010.65,
+    "ttft_median_ms": 2329.8,
+    "prompt_median": 4681
+  },
+  {
+    "name": "long_best_fullhead",
+    "note": "long_best + full-draft-head（完整输出头）",
+    "args": [
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "3",
+      "--kv-dtype",
+      "rk8v4",
+      "--gdn-state-fp16",
+      "--fast-prefill-kernel",
+      "--cuda-graph-allowance-mib",
+      "256",
+      "--full-draft-head"
+    ],
+    "load_ms": 509,
+    "capacity": {
+      "kv_tokens": 273408,
+      "kv_dtype": "rk8v4"
+    },
+    "peak_mem_mib": 15369,
+    "rounds": [
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 405,
+        "cached_tokens": 0,
+        "ttft_ms": 2410.0189,
+        "total_ms": 2992.5963,
+        "prefill_tps": 1942.3084192410274,
+        "decode_tps": 134.99983275392006
+      },
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 423,
+        "cached_tokens": 0,
+        "ttft_ms": 2268.7005,
+        "total_ms": 2935.9647,
+        "prefill_tps": 2063.2957060660938,
+        "decode_tps": 143.7346981726313
+      }
+    ],
+    "decode_median": 139.37,
+    "prefill_median": 2002.8,
+    "ttft_median_ms": 2339.4,
+    "prompt_median": 4681
+  },
+  {
+    "name": "long_best_mtp4",
+    "note": "long_best 但 draft-tokens=4",
+    "args": [
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "4",
+      "--kv-dtype",
+      "rk8v4",
+      "--gdn-state-fp16",
+      "--fast-prefill-kernel",
+      "--cuda-graph-allowance-mib",
+      "256"
+    ],
+    "load_ms": 533,
+    "capacity": {
+      "kv_tokens": 268160,
+      "kv_dtype": "rk8v4"
+    },
+    "peak_mem_mib": 15377,
+    "rounds": [
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 375,
+        "cached_tokens": 0,
+        "ttft_ms": 2492.0177,
+        "total_ms": 2550.2875,
+        "prefill_tps": 1878.397573179356,
+        "decode_tps": 146.65013258309114
+      },
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 512,
+        "cached_tokens": 0,
+        "ttft_ms": 2270.3937,
+        "total_ms": 3310.2163,
+        "prefill_tps": 2061.7569543114923,
+        "decode_tps": 154.3705769317854
+      }
+    ],
+    "decode_median": 150.51,
+    "prefill_median": 1970.08,
+    "ttft_median_ms": 2381.2,
+    "prompt_median": 4681
+  },
+  {
+    "name": "long_best_adaptive",
+    "note": "long_best + adaptive-mtp",
+    "args": [
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "4",
+      "--adaptive-mtp",
+      "--kv-dtype",
+      "rk8v4",
+      "--gdn-state-fp16",
+      "--fast-prefill-kernel",
+      "--cuda-graph-allowance-mib",
+      "256"
+    ],
+    "load_ms": 512,
+    "capacity": {
+      "kv_tokens": 268160,
+      "kv_dtype": "rk8v4"
+    },
+    "peak_mem_mib": 15385,
+    "rounds": [
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 383,
+        "cached_tokens": 0,
+        "ttft_ms": 2394.6164,
+        "total_ms": 2680.141,
+        "prefill_tps": 1954.8016124837366,
+        "decode_tps": 142.52981466273602
+      },
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 422,
+        "cached_tokens": 0,
+        "ttft_ms": 2271.5512000000003,
+        "total_ms": 2849.8104,
+        "prefill_tps": 2060.706357840404,
+        "decode_tps": 147.7291261201096
+      }
+    ],
+    "decode_median": 145.13,
+    "prefill_median": 2007.75,
+    "ttft_median_ms": 2333.1,
+    "prompt_median": 4681
+  },
+  {
+    "name": "long_best_clock",
+    "note": "long_best + gpu-clock-floor 2400MHz",
+    "args": [
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "3",
+      "--kv-dtype",
+      "rk8v4",
+      "--gdn-state-fp16",
+      "--fast-prefill-kernel",
+      "--cuda-graph-allowance-mib",
+      "256",
+      "--gpu-clock-floor",
+      "2400"
+    ],
+    "load_ms": 512,
+    "capacity": {
+      "kv_tokens": 268160,
+      "kv_dtype": "rk8v4"
+    },
+    "peak_mem_mib": 15391,
+    "rounds": [
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 375,
+        "cached_tokens": 0,
+        "ttft_ms": 2607.3984,
+        "total_ms": 2728.4133,
+        "prefill_tps": 1795.2760882264865,
+        "decode_tps": 137.07600677653932
+      },
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 420,
+        "cached_tokens": 0,
+        "ttft_ms": 2518.8071,
+        "total_ms": 3031.3714,
+        "prefill_tps": 1858.4194081396706,
+        "decode_tps": 138.22126843315866
+      }
+    ],
+    "decode_median": 137.65,
+    "prefill_median": 1826.85,
+    "ttft_median_ms": 2563.1,
+    "prompt_median": 4681
+  },
+  {
+    "name": "long_baseline_clock",
+    "note": "baseline + gpu-clock-floor 2400MHz（单独看时钟的贡献）",
+    "args": [
+      "--gpu-clock-floor",
+      "2400"
+    ],
+    "load_ms": 508,
+    "capacity": {
+      "kv_tokens": 120192,
+      "kv_dtype": "bf16"
+    },
+    "peak_mem_mib": 15598,
+    "rounds": [
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 512,
+        "cached_tokens": 0,
+        "ttft_ms": 2697.8338000000003,
+        "total_ms": 6043.1066,
+        "prefill_tps": 1735.0957646093689,
+        "decode_tps": 84.55915704018857
+      },
+      {
+        "req_id": 0,
+        "prompt_tokens": 4681,
+        "gen_tokens": 512,
+        "cached_tokens": 0,
+        "ttft_ms": 2484.9606999999996,
+        "total_ms": 6073.093400000001,
+        "prefill_tps": 1883.732004292865,
+        "decode_tps": 84.14163365246448
+      }
+    ],
+    "decode_median": 84.35,
+    "prefill_median": 1809.41,
+    "ttft_median_ms": 2591.4,
+    "prompt_median": 4681
+  }
+]
