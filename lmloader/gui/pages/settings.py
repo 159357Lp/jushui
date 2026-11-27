@@ -115,4 +115,3 @@ class SettingsPage(SettingsEngineMixin, SettingsConfigMixin, QWidget):
         self._load_engine_status("ternary")
         self._load_download_config()
         self._refresh_engines()
-

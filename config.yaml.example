@@ -21,7 +21,7 @@ engines:
       parallel: 1
       threads: 8
       host: 127.0.0.1
-      startup_timeout: 120
+    startup_timeout: 120
 
   # Ternary engine: handles Bonsai/BitNet ternary models (PQ2_0_TERNARY, TL2_TERNARY, etc.)
   ternary:
@@ -34,7 +34,33 @@ engines:
       flash_attn: true
       threads: 8
       host: 127.0.0.1
-      startup_timeout: 120
+    startup_timeout: 120
+
+  # NInfer container engine. The name must match custom_engines[].name below.
+  custom:
+    ninfer:
+      defaults:
+        ctx_size: 32768  # Passed to NInfer as --max-context
+      ninfer:
+        spec: mtp
+        draft_tokens: 3
+        kv_dtype: rk8v4
+        cuda_graph_allowance_mib: 256
+
+# Custom engine registrations. binary_path is required for NInfer.
+custom_engines:
+  - name: ninfer
+    kind: ninfer
+    binary_path: ""  # Set this to the actual ninfer-serve[.exe] path
+  # Optional Strata custom engine (explicit only; does not claim .gguf):
+  # - name: strata-terminal
+  #   kind: strata
+  #   binary_path: "D:/path/to/Strata/python/python.exe"
+
+# Pin only the two architectures Strata supports; unpinned GGUF stays on primary.
+# arch_engines:
+#   qwen4exp: strata-terminal
+#   qwen35moe: strata-terminal
 
 # CUDA toolkit path (optional, added to PATH for GPU acceleration).
 # Leave empty to auto-detect; the updater will bundle cudart DLLs if missing.

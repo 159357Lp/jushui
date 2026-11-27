@@ -255,4 +255,3 @@ def test_gui_renders_dashes_when_engine_does_not_answer():
         assert "未响应" in page.ninfer_note.text()
     finally:
         page.deleteLater()
-
