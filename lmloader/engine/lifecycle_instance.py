@@ -348,6 +348,34 @@ class ModelInstance:
     # 与引擎 /completion 自报的 cache_n 一致。
     _RE_TASK_TOKENS = re.compile(r"task\.n_tokens\s*=\s*(\d+)")
     _RE_SLOT_ID = re.compile(r"\bid\s+(\d+)\s*\|")
+    # NInfer prints one summary line per finished request instead of llama's
+    # two eval-time lines:
+    #   INFO  req#1 done | openai-chat | stop token | prompt 59 | output 51 |
+    #         cache 0 (0.0%) | TTFT 234 ms | total 807 ms |
+    #         prefill 252.5 tok/s | decode 88.5 tok/s
+    # Two traps that silently drop requests: a long one switches the time unit
+    # (`total 1.3s`) and a fast prefill gets a `k` suffix (`prefill 1.18k
+    # tok/s`). Both are matched explicitly and normalised below.
+    # The every-5s `throughput | 5.0s | prefill ... | decode ...` line carries
+    # the same rate words, so the match is anchored on `req#N done` — without
+    # that anchor a running average would be recorded as a finished request.
+    _RE_NINFER_DONE = re.compile(
+        r"req#(\d+)\s+done\b.*?"
+        r"\bprompt\s+(\d+)\s*\|\s*output\s+(\d+)\s*\|\s*"
+        r"cache\s+(\d+)\s*\([\d.]+%\).*?"
+        r"TTFT\s+([\d.]+)\s*(ms|s)\s*\|\s*total\s+([\d.]+)\s*(ms|s).*?"
+        r"prefill\s+([\d.]+)(k?)\s*tok/s\s*\|\s*decode\s+([\d.]+)(k?)\s*tok/s"
+    )
+
+    @staticmethod
+    def _ninfer_seconds(value: str, unit: str) -> float:
+        v = float(value)
+        return v if unit == "s" else v / 1000.0
+
+    @staticmethod
+    def _ninfer_rate(value: str, kflag: str) -> float:
+        v = float(value)
+        return v * 1000.0 if kflag else v
 
     def _note_task_tokens(self, line: str) -> None:
         """记下本轮 prompt 的**总长**，prompt eval 行到了再减出命中量。"""
@@ -363,6 +391,49 @@ class ModelInstance:
 
         返回一条速度档案记录（仅生成收尾那条），由 _read_stderr 落库。
         """
+        m = self._RE_NINFER_DONE.search(line)
+        if m:
+            (_req, prompt_tok, output_tok, cache_tok,
+             ttft_val, ttft_unit, total_val, total_unit,
+             prefill_val, prefill_k, decode_val, decode_k) = m.groups()
+            prefill_tps = self._ninfer_rate(prefill_val, prefill_k)
+            decode_tps = self._ninfer_rate(decode_val, decode_k)
+            ttft_ms = self._ninfer_seconds(ttft_val, ttft_unit) * 1000.0
+            total_ms = self._ninfer_seconds(total_val, total_unit) * 1000.0
+            slot = 0  # NInfer has no slot ids; a request ends as one lane event
+            snap = {
+                "ts": time.time(),
+                "prompt_tokens": int(prompt_tok),
+                "prompt_tps": prefill_tps,
+                "cached_tokens": int(cache_tok),
+                "gen_tokens": int(output_tok),
+                "tg_final": decode_tps,
+                "tg": decode_tps,
+                "ttft_ms": ttft_ms,
+                "total_ms": total_ms,
+            }
+            self.latest_timing[slot] = snap
+            event_log.info(
+                "timing",
+                f"提示词处理 {prompt_tok} tokens @ {prefill_tps:.1f} t/s；"
+                f"生成 {output_tok} tokens @ {decode_tps:.1f} t/s"
+                f"（TTFT {ttft_ms:.0f} ms）",
+                model=self.model.name, slot=slot,
+                metrics={"kind": "tg_final", "tg": decode_tps,
+                         "gen_tokens": int(output_tok)},
+            )
+            lc = self.launch_config
+            return run_stats.build_record(
+                model_name=self.model.name,
+                args=getattr(lc, "args", None) or [],
+                engine_kind=getattr(lc, "kind", None),
+                build=getattr(lc, "engine_slot", None),
+                snap=snap, slot=slot,
+                env={**getattr(self, "run_env", {}),
+                     "mem": self.memory_breakdown(),
+                     "cache": self.cache_state},
+            )
+
         m = self._RE_ACCEPT.search(line)
         if m:
             rate, accepted, generated, mean_len = m.groups()
@@ -541,7 +612,12 @@ class ModelInstance:
                 logger.debug(f"[llama-server:{self.launch_config.port}] {cleaned}")
                 # print_timing lines become structured timing events / metrics
                 # instead of raw engine log noise.
-                if "print_timing" in cleaned:
+                # llama's structured timing rides on `print_timing:` lines;
+                # NInfer's rides on its per-request `req#N done` summary. Both
+                # must reach _parse_timing; every other engine keeps the raw
+                # path untouched (no extra regex work on their lines).
+                is_ninfer = self.launch_config.kind == "ninfer"
+                if "print_timing" in cleaned or (is_ninfer and "req#" in cleaned):
                     try:
                         rec = self._parse_timing(cleaned)
                     except Exception as e:  # noqa: BLE001

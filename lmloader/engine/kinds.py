@@ -68,6 +68,18 @@ ENGINE_KINDS: dict[str, dict] = {
         "formats": [],
         "args_template": None,
     },
+    "ninfer": {
+        "label": "NInfer (.ninfer)",
+        # NInfer ships a single self-contained release directory: ninfer-serve.exe
+        # plus backends/cuda13 (the CUDA backend DLLs) and configs/. It only
+        # reads its own .ninfer container — never GGUF/GGML — so claiming that
+        # extension is enough to route models here and nothing else.
+        "binary_names": ["ninfer-serve.exe", "ninfer-serve"],
+        "formats": [".ninfer"],
+        # Launched from a positional model path plus NInfer's own switches;
+        # the arg list is built in router (like llama/vLLM), so no template.
+        "args_template": None,
+    },
     "strata": {
         "label": "Strata (GGUF 原生服务)",
         # A Strata build only knows two GGUF architectures (qwen4exp and
@@ -107,6 +119,7 @@ MODEL_FORMATS = {
     ".onnx": "ONNX",
     ".engine": "TensorRT",
     ".safetensors": "Safetensors",
+    ".ninfer": "NInfer",
 }
 
 

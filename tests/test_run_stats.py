@@ -357,13 +357,69 @@ def test_stderr_writer_persists_the_record_and_survives_a_db_failure():
     sqlite 一抖只是**提前结束排空**——面板上看不出问题，引擎却会因为管道塞满
     冻在生成中间。
     """
-    body = _lifecycle_src().split('if "print_timing" in cleaned:', 1)[1] \
-        .split("if self.parse_memory_line", 1)[0]
+    gate = _lifecycle_src().split('if "print_timing" in cleaned or', 1)
+    assert len(gate) == 2, "计时解析的入口门槛被改掉或删掉了"
+    # 门槛里必须还有 NInfer 的入口：它的收尾行不带 print_timing，少了这一支
+    # 整个引擎的速度一条都记不到，而功能看起来完全正常。
+    assert '"req#" in cleaned' in gate[1][:160], (
+        "NInfer 的 req#N done 行进不了 _parse_timing —— 它的速度永远不会落库"
+    )
+    body = gate[1].split("if self.parse_memory_line", 1)[0]
 
     assert "rec = self._parse_timing(cleaned)" in body, "返回值又被丢掉了"
     assert "await db.add_run_stat(rec)" in body
     after = body.split("if rec is not None", 1)[1].split("await db.add_run_stat", 1)[0]
     assert "try:" in after, "写库没有独立的 try —— DB 异常会打断 stderr 排空"
+
+
+def test_ninfer_summary_line_normalises_seconds_and_kilo_rates():
+    """NInfer 的收尾行有两种会静默丢数的写法：跑久了时间是 `total 1.3s`，
+    prefill 快了是 `prefill 1.18k tok/s`。只按 `ms` / 裸数字写正则，那几条
+    会一声不响地不进库——面板上只表现为"这条没测到速度"。
+    """
+    from lmloader.engine.lifecycle_instance import ModelInstance
+
+    rex = ModelInstance._RE_NINFER_DONE
+    seconds = ModelInstance._ninfer_seconds
+    rate = ModelInstance._ninfer_rate
+
+    cases = [
+        # (line, 期望 total_ms, 期望 prefill_tps, 期望 decode_tps)
+        (
+            "INFO  req#1 done | openai-chat | stop token | prompt 34 | output 30 |"
+            " cache 0 (0.0%) | TTFT 43.6 ms | total 403 ms |"
+            " prefill 791.9 tok/s | decode 80.8 tok/s",
+            403.0, 791.9, 80.8,
+        ),
+        (
+            "INFO  req#1 done | openai-chat | output limit | prompt 61 | output 120 |"
+            " cache 0 (0.0%) | TTFT 52.9 ms | total 1.6s |"
+            " prefill 1.18k tok/s | decode 75.8 tok/s",
+            1600.0, 1180.0, 75.8,
+        ),
+        (
+            "INFO  req#3 done | openai-chat | stop token | prompt 34 | output 110 |"
+            " cache 0 (0.0%) | TTFT 43.0 ms | total 1.3s |"
+            " prefill 801.8 tok/s | decode 88.0 tok/s",
+            1300.0, 801.8, 88.0,
+        ),
+    ]
+    for line, want_total, want_prefill, want_decode in cases:
+        m = rex.search(line)
+        assert m, f"这条收尾行没被识别: {line}"
+        g = m.groups()
+        assert seconds(g[6], g[7]) * 1000 == pytest.approx(want_total)
+        assert rate(g[8], g[9]) == pytest.approx(want_prefill)
+        assert rate(g[10], g[11]) == pytest.approx(want_decode)
+
+    # 每 5 秒打一次的累计吞吐行带着同样的 prefill/decode 字样，绝不能当成
+    # 一次收尾请求记进档案（否则会出现"没有 prompt 的假记录"）。
+    rolling = (
+        "INFO  throughput | 5.0s | prefill 20.4 tok/s (102 tok) |"
+        " decode 41.4 tok/s (207 tok) | running 0 | batch 1.00 | host 1.8% (87.7 ms)"
+    )
+    assert rex.search(rolling) is None, "累计吞吐行被当成了单次请求"
+
 
 
 def test_run_env_is_snapshotted_before_the_instance_becomes_resident():

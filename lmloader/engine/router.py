@@ -20,6 +20,7 @@ _REASONING_SUPPORT: dict[str, bool] = {}
 # Ternary quantization types that require the ternary engine
 TERNARY_QUANT_TYPES = {
     "PQ2_0_TERNARY",
+    "PTQ1_0_TERNARY",
     "TL1_TERNARY",
     "TL2_TERNARY",
     "TQ1_0",
@@ -462,6 +463,46 @@ class EngineRouter:
                 engine_slot=engine_slot,
                 host=host,
                 kind="strata",
+            )
+
+        # NInfer: `<model.ninfer> --host ... --port ... --model-id ...`.
+        # NInfer takes the artifact as a positional argument (not --model) and
+        # owns its KV sizing: --kv-capacity auto derives the pool from whatever
+        # VRAM is free after the weights, so the loader must not hand it a
+        # llama-style fixed KV budget — a hard number either wastes half the
+        # card or OOMs on load. --max-context is only the logical ceiling of a
+        # request. Measured on a 16 GB 5080 Laptop: weights 5.52 GiB + host KV
+        # 8 GiB pinned, then `auto` grants ~115k-120k KV tokens.
+        if kind == "ninfer":
+            host = "127.0.0.1"
+            cfg = run_config or {}
+            ctx = cfg.get("ctx_size")
+            if not ctx:
+                slot_cfg = getattr(settings.engines, engine_slot, None)
+                defaults = getattr(slot_cfg, "defaults", None)
+                ctx = getattr(defaults, "ctx_size", None) or 32768
+            args = [
+                model.path,
+                "--host", host,
+                "--port", str(port),
+                # lmloader addresses the model by its DB name; without this
+                # NInfer answers /v1/models with the artifact's own name and
+                # every chat that sends the DB name misses its model.
+                "--model-id", model.name,
+                "--max-context", str(int(ctx)),
+                "--kv-capacity", "auto",
+            ]
+            logger.info(
+                f"Launch config for {model.name} (NInfer): port={port}, "
+                f"max_context={int(ctx)}, kv=auto"
+            )
+            return LaunchConfig(
+                model_path=model.path,
+                port=port,
+                args=args,
+                engine_slot=engine_slot,
+                host=host,
+                kind="ninfer",
             )
 
         # Non-llama kinds: start from the kind's arg template.
