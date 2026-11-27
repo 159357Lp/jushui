@@ -9,6 +9,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel, QPushButton
 
+from lmloader.engine.kinds import format_of
 from lmloader.gui.i18n import tr
 from lmloader.gui.styles import c, tint
 from lmloader.gui.icons import copy_icon, eye_icon, gear_icon
@@ -18,6 +19,30 @@ from lmloader.gui.pages.models_geometry import (
     _ElidedLabel,
     column_width,
 )
+
+
+def model_format_text(model: dict) -> str:
+    """「格式」列该显示什么。
+
+    历史包袱：这里原来兜底成硬编码的 ``"GGUF"``。``.ninfer`` 是 NInfer 自己的
+    容器（文件头 magic ``NINFER\\0``），它的 metadata 里没有 ``format`` 键，
+    于是 NInfer 模型在格式列被标成 GGUF —— 一个会误导人的假标签。router 那边
+    早就用 :func:`format_of` 按扩展名认 .ninfer，GUI 这里是唯一漏判的地方。
+
+    缺键时按扩展名推断（.gguf→GGUF / .ninfer→NInfer / …）。HF 目录没有扩展名，
+    扫描时已把 ``format="HF"`` 写进 metadata，走不到推断；Ollama 的 blob 也没
+    扩展名，但上面的 backend 分支先接住了。
+    """
+    if model.get("backend") == "ollama":
+        return "Ollama"
+    if model.get("is_decision_model"):
+        return tr("models.fmt_decision")
+    meta = model.get("metadata") or {}
+    fmt = meta.get("format")
+    if fmt:
+        return str(fmt)
+    return format_of(model.get("path") or "") or "GGUF"
+
 
 class ModelsCardMixin:
 
@@ -112,14 +137,7 @@ class ModelsCardMixin:
 
         if "fmt" not in hidden:
             fmt_w = column_width("fmt", mode)
-            if model.get("backend") == "ollama":
-                fmt_text = "Ollama"
-            elif model.get("is_decision_model"):
-                fmt_text = tr("models.fmt_decision")
-            else:
-                # HF directories were shown as "GGUF" too; the scan already
-                # knows which one it is.
-                fmt_text = (model.get("metadata") or {}).get("format") or "GGUF"
+            fmt_text = model_format_text(model)
             fmt_lbl = QLabel(fmt_text)
             fmt_lbl.setFixedWidth(fmt_w)
             fmt_lbl.setStyleSheet(f"color: {c('muted')}; font-size: 12px;")

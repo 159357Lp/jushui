@@ -9,10 +9,14 @@ from lmloader.config import settings
 from lmloader.engine.kinds import MODEL_FORMATS
 from lmloader.infra.database import ModelRecord, db
 from lmloader.infra.gguf_parser import PARSER_SCHEMA, parse_gguf
+from lmloader.infra.ninfer_container import parse_ninfer
 from lmloader.logger import logger
 
-# Single-file formats we register (beyond .gguf which gets full GGUF parsing)
-OTHER_EXTS = (".ggml", ".bin", ".onnx", ".engine")
+# Single-file formats we register (beyond .gguf which gets full GGUF parsing).
+# .ninfer is NInfer's own container — it has its own header format (see
+# infra/ninfer_container.py), so it gets its own parser rather than the
+# generic "extension label" fallback.
+OTHER_EXTS = (".ggml", ".bin", ".onnx", ".engine", ".ninfer")
 
 # Metadata key holding the file fingerprint. A record whose fingerprint still
 # matches the file on disk is reused without re-parsing the GGUF header.
@@ -277,15 +281,35 @@ class ModelScanner:
         if existing:
             return existing
 
+        architecture = fmt
+        quantization = fmt
+        metadata: dict = {"format": fmt}
+
+        if ext == "ninfer":
+            # .ninfer is a self-contained NInfer container: read its own header
+            # for the real architecture / context length. The generic fallback
+            # would label every field "NInfer", which tells the user nothing.
+            parsed = parse_ninfer(file_path)
+            if parsed:
+                metadata = parsed
+                architecture = parsed.get("architecture") or fmt
+                # The container does not record a quantization label (the weights
+                # are mixed low-bit per expert); the engine decides that.
+                quantization = "-"
+            else:
+                logger.warning(
+                    f"Could not read .ninfer header, registering with generic labels: {file_path.name}"
+                )
+
         model = ModelRecord(
             id=0,
             name=file_path.name,
             path=str(file_path),
             size=file_path.stat().st_size,
-            architecture=fmt,
-            quantization=fmt,
+            architecture=architecture,
+            quantization=quantization,
             parameters="-",
-            metadata={"format": fmt},
+            metadata=metadata,
             status="unloaded",
         )
 
