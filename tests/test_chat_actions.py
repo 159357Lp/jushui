@@ -52,7 +52,9 @@ class _FakeApi:
 
 
 @pytest.fixture
-def page(qapp, tmp_path):
+def page(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(ChatPage, "_load_models", lambda self: None)
+    monkeypatch.setattr(ChatPage, "_init_chat_db", lambda self: None)
     p = ChatPage(_FakeApi())
     p._tmp = tmp_path
     yield p
@@ -97,6 +99,188 @@ def test_download_icon_renders_a_non_empty_pixmap(qapp):
     icon = download_icon("#888888", 15)
     assert not icon.isNull()
     assert not icon.pixmap(15, 15).isNull()
+
+
+@pytest.fixture
+def code_page(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(ChatPage, "_load_models", lambda self: None)
+    monkeypatch.setattr(ChatPage, "_init_chat_db", lambda self: None)
+    page = ChatPage(_FakeApi())
+    page.resize(1000, 760)
+    conv = {
+        "title": "代码块验证", "model_name": "probe-model", "system_prompt": "",
+        "messages": [
+            {"role": "user", "content": "给我一段 Python"},
+            {"role": "assistant", "content": "先看说明：\n\n```python\nprint('ok')\n```\n\n这段可以直接运行。",
+             "_model": "probe-model"},
+        ],
+    }
+    page.conversations = [conv]
+    page.current_conv_id = 0
+    page._render_messages()
+    page._stream_render_timer.stop()
+    page._stats_timer.stop()
+    yield page, conv
+    page.deleteLater()
+
+
+# --- separate code blocks -------------------------------------------------
+
+def test_fenced_code_is_split_from_prose():
+    text = "前文\n\n```python\nprint(1)\n```\n\n后文"
+    assert ChatPage._split_code_blocks(text) == [
+        ("text", "", "前文\n\n"),
+        ("code", "python", "print(1)\n"),
+        ("text", "", "\n\n后文"),
+    ]
+
+
+def test_unclosed_fence_becomes_a_live_code_block():
+    assert ChatPage._split_code_blocks("```js\nconst x = 1;") == [
+        ("code", "js", "const x = 1;"),
+    ]
+
+
+def test_inline_triple_backticks_are_not_a_fenced_block():
+    text = "行内 ```python 不是围栏代码"
+    assert ChatPage._split_code_blocks(text) == [("text", "", text)]
+
+
+@pytest.mark.parametrize("language, extension", [
+    ("python", ".py"), ("js", ".js"), ("typescript", ".ts"),
+    ("json", ".json"), ("yaml", ".yml"), ("bash", ".sh"),
+    ("cpp", ".cpp"), ("c++", ".cpp"), ("csharp", ".cs"),
+    ("powershell", ".ps1"), ("markdown", ".md"), ("unknown", ".txt"),
+])
+def test_code_save_uses_a_language_extension(language, extension):
+    assert ChatPage._code_extension(language) == extension
+
+
+def test_assistant_code_card_is_not_inside_the_prose_label(code_page):
+    page, _ = code_page
+    from PySide6.QtWidgets import QFrame, QLabel, QPlainTextEdit
+    row = page._message_rows[-1]
+    cards = row.findChildren(QFrame, "codeCard")
+    assert len(cards) == 1
+    editor = cards[0].findChild(QPlainTextEdit, "codeBlockText")
+    assert editor is not None and editor.toPlainText() == "print('ok')\n"
+    assert cards[0].findChild(QLabel, "codeLanguage").text() == "Python"
+    prose = "\n".join(
+        label.text() for label in row.findChildren(QLabel, "messageBody")
+    )
+    assert "先看说明" in prose and "这段可以直接运行" in prose
+    assert "print('ok')" not in prose and "<pre" not in prose
+
+
+def test_each_code_card_has_its_own_copy_and_save_actions(code_page, monkeypatch):
+    page, _ = code_page
+    from PySide6.QtWidgets import QFrame, QPushButton
+    copied, saved = [], []
+    monkeypatch.setattr(page, "_copy_text", copied.append)
+    monkeypatch.setattr(page, "_save_text", lambda *args: saved.append(args))
+    buttons = page._message_rows[-1].findChild(QFrame, "codeCard").findChildren(QPushButton)
+    assert len(buttons) == 2
+    buttons[0].click()
+    buttons[1].click()
+    assert copied == ["print('ok')\n"]
+    assert saved == [("print('ok')\n", "code-1.py", "python")]
+    assert all(not button.text() and not button.icon().isNull() for button in buttons)
+
+
+def test_stream_update_updates_the_code_card_without_rebuilding_rows(code_page, monkeypatch):
+    page, conv = code_page
+    from PySide6.QtWidgets import QFrame, QPlainTextEdit
+    row = page._message_rows[-1]
+    editor = row.findChild(QPlainTextEdit, "codeBlockText")
+    page._is_streaming = True
+    page._stream_conv = conv
+    monkeypatch.setattr(page, "_render_messages", lambda: pytest.fail("不应整页重建"))
+    conv["messages"][-1]["content"] = (
+        "先看说明：\n\n```python\nprint('ok')\nprint('new')\n```\n\n这段可以直接运行。"
+    )
+    page._render_stream_update()
+    assert page._message_rows[-1] is row
+    assert row.findChild(QPlainTextEdit, "codeBlockText") is editor
+    assert editor.toPlainText() == "print('ok')\nprint('new')\n"
+
+
+def test_code_card_theme_bindings_follow_retheme(code_page, qapp):
+    from PySide6.QtWidgets import QFrame
+    from lmloader.gui import styles
+
+    page, _ = code_page
+    before = styles.current_theme
+    try:
+        styles.apply_theme(qapp, "dark")
+        page.retheme()
+        card = page._message_rows[-1].findChild(QFrame, "codeCard")
+        old = card.styleSheet()
+        styles.apply_theme(qapp, "dark", {"bg": "#010203", "border": "#040506"})
+        page.retheme()
+        card = page._message_rows[-1].findChild(QFrame, "codeCard")
+        assert card.styleSheet() != old
+        assert "#010203" in card.styleSheet() and "#040506" in card.styleSheet()
+    finally:
+        styles.apply_theme(qapp, before)
+
+
+# --- save formats ----------------------------------------------------------
+
+def test_code_save_writes_raw_source_with_extension(code_page, tmp_path, monkeypatch):
+    page, _ = code_page
+    from lmloader.gui.pages import chat_messages
+    calls = []
+
+    def choose(*args):
+        calls.append(args)
+        return str(tmp_path / "snippet"), "Python (*.py)"
+
+    monkeypatch.setattr(chat_messages.QFileDialog, "getSaveFileName", choose)
+    monkeypatch.setattr(page, "_toast", lambda message: None)
+    page._save_text("print('raw')\n", "code-1.py", "python")
+    assert (tmp_path / "snippet.py").read_bytes() == b"print('raw')\n"
+    assert "(*.py)" in calls[0][3]
+
+
+def test_text_message_save_really_removes_markdown(code_page, tmp_path, monkeypatch):
+    page, _ = code_page
+    from lmloader.gui.pages import chat_messages
+
+    monkeypatch.setattr(
+        chat_messages.QFileDialog, "getSaveFileName",
+        lambda *args: (str(tmp_path / "answer"), "Text (*.txt)"),
+    )
+    monkeypatch.setattr(page, "_toast", lambda message: None)
+    page._save_text("**结论**\n\n```python\nprint('raw')\n```", "answer.md")
+    saved = (tmp_path / "answer.txt").read_text(encoding="utf-8")
+    assert saved == "结论\n\nprint('raw')"
+
+
+def test_conversation_markdown_preserves_fences_and_flattens_multimodal_content():
+    conv = {
+        "title": "保存验证",
+        "messages": [
+            {"role": "system", "content": "只回答结论"},
+            {"role": "user", "content": [
+                {"type": "text", "text": "看看代码"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}},
+            ]},
+            {"role": "assistant", "content": "```json\n{\"ok\": true}\n```"},
+        ],
+    }
+    saved = ChatPage._conversation_text(conv)
+    assert saved.startswith("# 保存验证\n")
+    assert "## 系统" in saved and "## 你" in saved and "## 助手" in saved
+    assert "[已附加 1 张图片]" in saved
+    assert "```json\n{\"ok\": true}\n```" in saved
+
+
+def test_plain_conversation_keeps_code_but_drops_markdown_markers():
+    conv = {"title": "TXT", "messages": [
+        {"role": "assistant", "content": "## 结论\n\n**可用**\n\n```js\nconst x = 1;\n```"},
+    ]}
+    saved = ChatPage._conversation_text(conv, plain=True)
+    assert saved == "TXT\n\n助手\n结论\n\n可用\n\nconst x = 1;\n"
 
 
 # --- attachment size limits -----------------------------------------------

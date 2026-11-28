@@ -6,12 +6,13 @@ chat_db。ChatPage 通过 ChatMessageViewMixin 继承它们；`self` 仍是同�
 """
 
 import re
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QSize, QTimer
-from PySide6.QtGui import QFont, QFontMetrics, QIcon
+from PySide6.QtGui import QFont, QFontDatabase, QFontMetrics, QIcon
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
-    QPushButton, QVBoxLayout, QWidget,
+    QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from lmloader.gui.i18n import tr
@@ -20,6 +21,43 @@ from lmloader.gui.styles import c, canvas_ink, card_ink
 
 
 class ChatMessageViewMixin:
+    _CODE_EXTENSIONS = {
+        "python": ".py", "py": ".py", "py3": ".py",
+        "javascript": ".js", "js": ".js", "jsx": ".jsx",
+        "typescript": ".ts", "ts": ".ts", "tsx": ".tsx",
+        "json": ".json", "jsonc": ".jsonc",
+        "yaml": ".yml", "yml": ".yml", "toml": ".toml",
+        "html": ".html", "css": ".css", "scss": ".scss",
+        "sql": ".sql", "bash": ".sh", "shell": ".sh", "sh": ".sh",
+        "zsh": ".sh", "powershell": ".ps1", "pwsh": ".ps1",
+        "bat": ".bat", "cmd": ".bat",
+        "c": ".c", "h": ".h", "cpp": ".cpp", "c++": ".cpp",
+        "cxx": ".cpp", "cc": ".cpp", "hpp": ".hpp",
+        "csharp": ".cs", "c#": ".cs", "cs": ".cs",
+        "java": ".java", "go": ".go", "golang": ".go",
+        "rust": ".rs", "ruby": ".rb", "php": ".php",
+        "swift": ".swift", "kotlin": ".kt", "scala": ".scala",
+        "lua": ".lua", "r": ".r", "perl": ".pl", "dart": ".dart",
+        "vue": ".vue", "svelte": ".svelte", "xml": ".xml",
+        "markdown": ".md", "md": ".md", "text": ".txt",
+        "txt": ".txt", "plaintext": ".txt", "ini": ".ini",
+        "cfg": ".cfg", "conf": ".conf", "makefile": ".mk",
+        "cmake": ".cmake", "graphql": ".graphql", "proto": ".proto",
+    }
+    _CODE_LABELS = {
+        "python": "Python", "javascript": "JavaScript", "typescript": "TypeScript",
+        "json": "JSON", "yaml": "YAML", "html": "HTML", "css": "CSS",
+        "sql": "SQL", "bash": "Shell", "shell": "Shell", "sh": "Shell",
+        "powershell": "PowerShell", "pwsh": "PowerShell",
+        "cpp": "C++", "c++": "C++", "csharp": "C#", "c#": "C#",
+        "markdown": "Markdown", "md": "Markdown", "text": "Text",
+    }
+    _FENCED_CODE_RE = re.compile(
+        r"^[ \t]*(?P<fence>`{3,}|~{3,})[ \t]*(?P<info>[^\r\n`]*)\r?\n"
+        r"(?P<code>.*?)(?:^[ \t]*(?P=fence)[ \t]*(?=\r?\n|$)|\Z)",
+        re.MULTILINE | re.DOTALL,
+    )
+
     # ------------------------------------------------------- copy / save text
 
     def _copy_text(self, text: str):
@@ -27,18 +65,84 @@ class ChatMessageViewMixin:
         if hasattr(self, "_toast_label"):
             self._toast(tr("chat.copied"))
 
-    def _save_text(self, text: str, default_name: str):
+    @classmethod
+    def _split_code_blocks(cls, text: str) -> list[tuple[str, str, str]]:
+        text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+        segments: list[tuple[str, str, str]] = []
+        cursor = 0
+        for match in cls._FENCED_CODE_RE.finditer(text):
+            if match.start() > cursor:
+                segments.append(("text", "", text[cursor:match.start()]))
+            info = match.group("info").strip()
+            language = info.split(None, 1)[0].lower() if info else ""
+            segments.append(("code", language, match.group("code")))
+            cursor = match.end()
+        if cursor < len(text) or not segments:
+            segments.append(("text", "", text[cursor:]))
+        return segments
+
+    @classmethod
+    def _code_extension(cls, language: str) -> str:
+        return cls._CODE_EXTENSIONS.get((language or "").lower(), ".txt")
+
+    @classmethod
+    def _code_label(cls, language: str) -> str:
+        language = (language or "").lower()
+        return cls._CODE_LABELS.get(language, language.upper() if language else tr("chat.code"))
+
+    @classmethod
+    def _markdown_to_plain(cls, text: str) -> str:
+        parts: list[str] = []
+        for kind, _language, content in cls._split_code_blocks(text):
+            if kind == "code":
+                parts.append(content.rstrip("\n"))
+                continue
+            content = re.sub(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+", "", content)
+            content = re.sub(r"(?m)^[ \t]*[-*+][ \t]+", "", content)
+            content = re.sub(r"(?m)^[ \t]*>[ \t]?", "", content)
+            content = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", content)
+            content = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", content)
+            content = re.sub(r"\*\*(.+?)\*\*", r"\1", content)
+            content = re.sub(r"__(.+?)__", r"\1", content)
+            content = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", content)
+            content = re.sub(r"`([^`\n]+)`", r"\1", content)
+            parts.append(content.strip("\n"))
+        return "\n\n".join(part for part in parts if part)
+
+    @staticmethod
+    def _with_default_extension(path: str, extension: str) -> str:
+        return path if Path(path).suffix else path + extension
+
+    def _save_text(self, text: str, default_name: str, language: str | None = None):
         if not text.strip():
             QMessageBox.information(self, tr("chat.save"), tr("chat.nothing_to_save"))
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self, tr("chat.save_title"), default_name,
-            "Markdown (*.md);;Text (*.txt)",
+        is_code = language is not None
+        if is_code:
+            extension = self._code_extension(language)
+            label = self._code_label(language)
+            file_filter = f"{label} (*{extension});;All files (*)"
+        else:
+            extension = Path(default_name).suffix.lower() or ".md"
+            if extension == ".txt":
+                file_filter = "Text (*.txt);;Markdown (*.md);;All files (*)"
+            else:
+                file_filter = "Markdown (*.md);;Text (*.txt);;All files (*)"
+        path, selected_filter = QFileDialog.getSaveFileName(
+            self, tr("chat.save_title"), default_name, file_filter,
         )
         if not path:
             return
+        if not is_code and selected_filter.startswith("Text"):
+            extension = ".txt"
+        path = self._with_default_extension(path, extension)
+        plain = not is_code and (
+            selected_filter.startswith("Text") or Path(path).suffix.lower() == ".txt"
+        )
+        if plain:
+            text = self._markdown_to_plain(text)
         try:
-            with open(path, "w", encoding="utf-8") as fh:
+            with open(path, "w", encoding="utf-8", newline="") as fh:
                 fh.write(text)
         except Exception as exc:
             QMessageBox.warning(
@@ -47,7 +151,156 @@ class ChatMessageViewMixin:
             return
         self._toast(tr("chat.save_done").format(path=path))
 
-    def _message_action_row(self, text: str, suggested_name: str) -> QWidget:
+    def _create_code_card(self, code: str, language: str, index: int) -> QFrame:
+        card = QFrame()
+        card.setObjectName("codeCard")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(0, 0, 0, 0)
+        card_layout.setSpacing(0)
+
+        header = QWidget()
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(10, 5, 8, 5)
+        header_layout.setSpacing(3)
+        label = self._code_label(language)
+        language_label = QLabel(label)
+        language_label.setObjectName("codeLanguage")
+        header_layout.addWidget(language_label)
+        header_layout.addStretch()
+
+        editor = QPlainTextEdit()
+        editor.setObjectName("codeBlockText")
+        editor.setReadOnly(True)
+        editor.setUndoRedoEnabled(False)
+        editor.setLineWrapMode(QPlainTextEdit.NoWrap)
+        editor.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        editor.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        editor.setTabChangesFocus(True)
+        editor.setTextInteractionFlags(
+            Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard
+        )
+        editor.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        font = QFontDatabase.systemFont(QFontDatabase.FixedFont)
+        font.setPointSize(10)
+        editor.setFont(font)
+        editor.setPlainText(code)
+        self._resize_code_editor(editor)
+
+        extension = self._code_extension(language)
+        default_name = f"code-{index}{extension}"
+        header_layout.addWidget(self._icon_action(
+            copy_icon(canvas_ink("muted"), 15),
+            tr("chat.copy_code").format(language=label),
+            lambda: self._copy_text(editor.toPlainText()),
+        ))
+        header_layout.addWidget(self._icon_action(
+            download_icon(canvas_ink("muted"), 15),
+            tr("chat.save_code").format(language=label),
+            lambda: self._save_text(editor.toPlainText(), default_name, language),
+        ))
+        card_layout.addWidget(header)
+        card_layout.addWidget(editor)
+
+        self._bind_style(
+            card,
+            lambda: f"QFrame#codeCard {{ background-color: {c('bg')};"
+                    f" border: 1px solid {c('border')}; border-radius: 8px; }}",
+        )
+        self._bind_style(
+            header,
+            lambda: f"QWidget {{ background-color: {c('btn')};"
+                    " border-top-left-radius: 7px; border-top-right-radius: 7px;"
+                    f" border-bottom: 1px solid {c('border')}; }}",
+        )
+        self._bind_style(
+            language_label,
+            lambda: f"color: {card_ink(c('btn'), 'muted')};"
+                    " font-size: 10px; font-weight: 600;",
+        )
+        self._bind_style(
+            editor,
+            lambda: f"QPlainTextEdit {{ background-color: {c('bg')};"
+                    f" color: {card_ink(c('bg'), 'fg')}; border: none;"
+                    " border-bottom-left-radius: 7px; border-bottom-right-radius: 7px;"
+                    " padding: 8px 10px; }",
+        )
+        return card
+
+    @staticmethod
+    def _resize_code_editor(editor: QPlainTextEdit):
+        line_height = editor.fontMetrics().height()
+        height = max(1, editor.document().blockCount()) * line_height + 20
+        editor.setFixedHeight(min(320, max(52, height)))
+
+    def _render_message_content(self, container: QWidget, text: str, bg: str):
+        segments = self._split_code_blocks(text)
+        signature = tuple((kind, language) for kind, language, _ in segments)
+        layout = container.layout()
+        if getattr(container, "_content_signature", None) == signature:
+            code_index = 0
+            for pos, (kind, language, content) in enumerate(segments):
+                widget = layout.itemAt(pos).widget()
+                if widget is None:
+                    continue
+                if kind == "text":
+                    body = widget.findChild(QLabel, "messageBody")
+                    if body is not None:
+                        body.setText(self._md_to_html(content))
+                        body.setVisible(bool(content.strip()))
+                        body.adjustSize()
+                else:
+                    code_index += 1
+                    editor = widget.findChild(QPlainTextEdit, "codeBlockText")
+                    if editor is not None and editor.toPlainText() != content:
+                        editor.setPlainText(content)
+                        self._resize_code_editor(editor)
+                    widget.adjustSize()
+            container.adjustSize()
+            return
+
+        binding_start = len(self._style_bindings)
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+        container._content_signature = signature
+        code_index = 0
+        for kind, language, content in segments:
+            if kind == "code":
+                code_index += 1
+                layout.addWidget(self._create_code_card(content, language, code_index))
+                continue
+            body = QLabel()
+            body.setObjectName("messageBody")
+            body.setTextFormat(Qt.RichText)
+            body.setText(self._md_to_html(content))
+            body.setWordWrap(True)
+            body.setVisible(bool(content.strip()))
+            body.setTextInteractionFlags(
+                Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse
+            )
+            self._bind_style(
+                body,
+                lambda: f"QLabel {{ color: {card_ink(self._resolve_colour(bg), 'fg')};"
+                        " background: transparent; border: none; font-size: 12px; }",
+            )
+            layout.addWidget(body)
+        self._bubble_bindings.extend(self._style_bindings[binding_start:])
+        del self._style_bindings[binding_start:]
+        container.adjustSize()
+
+    @staticmethod
+    def _resolve_colour(value: str) -> str:
+        if isinstance(value, str) and not value.startswith(("#", "rgba(")):
+            return c(value)
+        return value
+
+    def _message_action_row(
+        self, text: str, suggested_name: str, text_getter=None,
+    ) -> QWidget:
         """Icon-only copy / download row, shown under assistant bubbles only.
 
         Text labels ("复制"/"保存") put a visible chrome row on every bubble;
@@ -61,10 +314,12 @@ class ChatMessageViewMixin:
         row_layout.setSpacing(2)
         row_layout.addWidget(self._icon_action(
             copy_icon(canvas_ink("muted"), 15), tr("chat.copy"),
-            lambda: self._copy_text(text)))
+            lambda: self._copy_text(text_getter() if text_getter else text)))
         row_layout.addWidget(self._icon_action(
             download_icon(canvas_ink("muted"), 15), tr("chat.save"),
-            lambda: self._save_text(text, suggested_name)))
+            lambda: self._save_text(
+                text_getter() if text_getter else text, suggested_name
+            )))
         row_layout.addStretch()
         return row
 
@@ -90,6 +345,27 @@ class ChatMessageViewMixin:
             f"QPushButton:pressed {{ background: {c('accent_surface')}; }}"
         )
 
+    @classmethod
+    def _conversation_text(cls, conv: dict, plain: bool = False) -> str:
+        title = str(conv.get("title") or tr("chat.new_chat_title"))
+        lines = [title if plain else f"# {title}", ""]
+        roles = {
+            "user": tr("chat.you"),
+            "assistant": tr("chat.assistant"),
+            "system": tr("chat.system"),
+        }
+        for msg in conv.get("messages", []):
+            content = cls._content_to_text(msg.get("content"))
+            if not content.strip():
+                continue
+            if plain:
+                content = cls._markdown_to_plain(content)
+            who = roles.get(msg.get("role"), str(msg.get("role") or ""))
+            lines.append(who if plain else f"## {who}")
+            lines.append(content)
+            lines.append("")
+        return "\n".join(lines).rstrip() + "\n"
+
     def _save_conversation(self):
         conv = (
             self.conversations[self.current_conv_id]
@@ -100,22 +376,19 @@ class ChatMessageViewMixin:
         if conv is None or not conv["messages"]:
             QMessageBox.information(self, tr("chat.save"), tr("chat.nothing_to_save"))
             return
-        lines = [f"# {conv['title']}", ""]
-        for msg in conv["messages"]:
-            who = tr("chat.you") if msg["role"] == "user" else tr("chat.assistant")
-            lines.append(f"## {who}")
-            lines.append(msg.get("content") or "")
-            lines.append("")
         default_name = re.sub(r'[\\/:*?"<>|]', "_", conv["title"])[:60] + ".md"
-        path, _ = QFileDialog.getSaveFileName(
+        path, selected_filter = QFileDialog.getSaveFileName(
             self, tr("chat.save_conv"), default_name,
-            "Markdown (*.md);;Text (*.txt)",
+            "Markdown (*.md);;Text (*.txt);;All files (*)",
         )
         if not path:
             return
+        plain = selected_filter.startswith("Text")
+        path = self._with_default_extension(path, ".txt" if plain else ".md")
+        plain = plain or Path(path).suffix.lower() == ".txt"
         try:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write("\n".join(lines))
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                fh.write(self._conversation_text(conv, plain=plain))
         except Exception as exc:
             QMessageBox.warning(
                 self, tr("chat.save"), tr("chat.save_failed").format(err=exc)
@@ -295,13 +568,17 @@ class ChatMessageViewMixin:
 
         message = conv["messages"][-1]
         row = self._message_rows[-1]
-        body = row.findChild(QLabel, "messageBody")
-        if body is not None:
-            content = message.get("content") or (
-                tr("chat.thinking") if message.get("_reasoning") else ""
-            )
-            body.setText(self._md_to_html(content))
-            body.adjustSize()
+        content = message.get("content") or (
+            tr("chat.thinking") if message.get("_reasoning") else ""
+        )
+        content_container = row.findChild(QWidget, "messageContent")
+        if content_container is not None:
+            self._render_message_content(content_container, content, "surface")
+        else:
+            body = row.findChild(QLabel, "messageBody")
+            if body is not None:
+                body.setText(self._md_to_html(content))
+                body.adjustSize()
 
         reasoning = message.get("_reasoning", "")
         reasoning_card = row.findChild(QFrame, "reasoningCard")
@@ -428,7 +705,8 @@ class ChatMessageViewMixin:
         return row, content_layout
 
     def _create_message_bubble(
-        self, text: str, bg: str, border: str, width: int | None = None
+        self, text: str, bg: str, border: str, width: int | None = None,
+        structured: bool = False,
     ):
         def resolve(value: str) -> str:
             """Token name → live colour; a hex/rgba literal passes through.
@@ -452,6 +730,15 @@ class ChatMessageViewMixin:
         bubble_layout = QVBoxLayout(bubble)
         bubble_layout.setContentsMargins(13, 10, 13, 10)
         bubble_layout.setSpacing(6)
+        if structured:
+            container = QWidget()
+            container.setObjectName("messageContent")
+            container_layout = QVBoxLayout(container)
+            container_layout.setContentsMargins(0, 0, 0, 0)
+            container_layout.setSpacing(8)
+            self._render_message_content(container, text, bg)
+            bubble_layout.addWidget(container)
+            return bubble
         body = QLabel()
         body.setObjectName("messageBody")
         body.setTextFormat(Qt.RichText)
@@ -543,7 +830,9 @@ class ChatMessageViewMixin:
                 reasoning_layout.addWidget(reasoning_text)
             content_layout.addWidget(reasoning_card, 0, Qt.AlignLeft)
 
-        bubble = self._create_message_bubble(text, "surface", "border")
+        bubble = self._create_message_bubble(
+            text, "surface", "border", structured=True
+        )
         content_layout.addWidget(bubble, 0, Qt.AlignLeft)
         # Always exists (hidden while empty) so the stats poller can update it
         # in place; creating it lazily forced a full transcript rebuild.
@@ -554,7 +843,12 @@ class ChatMessageViewMixin:
         stats.setVisible(bool(footer))
         content_layout.addWidget(stats)
         content_layout.addWidget(
-            self._message_action_row(text, self._suggest_filename(sender, text)),
+            self._message_action_row(
+                text, self._suggest_filename(sender, text),
+                lambda idx=msg_idx: self._content_to_text(
+                    self.conversations[self.current_conv_id]["messages"][idx]["content"]
+                ),
+            ),
             0, Qt.AlignLeft,
         )
         self._insert_message_row(row)

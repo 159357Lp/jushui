@@ -81,6 +81,8 @@ def page(qapp, tmp_path, ui_config, monkeypatch, restore_theme):
     monkeypatch.setattr(chat_mod, "chat_db", store)
     monkeypatch.setattr(chat_mod, "ChatStreamWorker", _RecordingWorker)
     monkeypatch.setattr(chat_mod, "QThread", _StubThread)
+    monkeypatch.setattr(ChatPage, "_load_models", lambda self: None)
+    monkeypatch.setattr(ChatPage, "_init_chat_db", lambda self: None)
     _RecordingWorker.captured = None
 
     p = ChatPage(_FakeApi())
